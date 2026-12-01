@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises'
+import { cp, mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises'
 import Shot from '@hapi/shot'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -114,6 +114,13 @@ test('ranges, conditional requests and HEAD operate on the selected representati
   const head = await fetchRequest(dictionaryHeaders, path, 'HEAD')
   assert.equal(head.body, null)
   assert.equal(head.headers.get('content-encoding'), 'dcz')
+  for (const headers of [{}, dictionaryHeaders]) {
+    const full = await fetchRequest(headers, path, 'HEAD')
+    const ranged = await fetchRequest({ ...headers, range: 'bytes=0-2' }, path, 'HEAD')
+    assert.equal(ranged.status, 200)
+    assert.equal(ranged.body, null)
+    assert.deepEqual([...ranged.headers], [...full.headers])
+  }
   const cached = await fetchRequest({
     ...dictionaryHeaders,
     'if-none-match': head.headers.get('etag'),
@@ -135,6 +142,40 @@ test('Fetch leaves unknown routes to the host, rejects private artifacts and unr
   assert.equal(unsafe.headers.get('content-encoding'), 'gzip')
   assert.equal(unsafe.headers.get('use-as-dictionary'), null)
   await unsafe.body.cancel()
+})
+test('empty negotiation errors discard asset metadata and keep Vary', async t => {
+  const deployment = await mkdtemp(join(tmpdir(), 'dictasset-missing-'))
+  t.after(() => rm(deployment, { recursive: true, force: true }))
+  await cp(root, deployment, { recursive: true })
+  const handle = await createFetchHandler({ ...options, root: deployment })
+  await rm(join(deployment, path))
+
+  const existing = {
+    'content-length': '37',
+    'content-language': 'en',
+    'content-location': '/old',
+    'content-encoding': 'gzip',
+    'content-range': 'bytes 0-36/50',
+    'content-type': 'application/javascript',
+    'accept-ranges': 'bytes',
+    etag: '"previous"',
+    'last-modified': new Date(0).toUTCString(),
+    'use-as-dictionary': 'match="/*"',
+  }
+  for (const [encoding, status] of [
+    ['*;q=0', 406],
+    ['identity', 404],
+  ]) {
+    const req = new Request('http://localhost/ui/' + path, {
+      headers: { 'accept-encoding': encoding },
+    })
+    const res = await handle(req, { ...existing, vary: 'x-host' })
+    assert.equal(res.status, status)
+    assert.equal(res.body, null)
+    for (const key of Object.keys(existing)) assert.equal(res.headers.get(key), null, key)
+    assert.match(res.headers.get('vary'), /accept-encoding/)
+    assert.match(res.headers.get('vary'), /x-host/)
+  }
 })
 test('refuses an asset whose symlink leaves the deployment root', async () => {
   const sandbox = await mkdtemp(join(tmpdir(), 'dictasset-link-'))
@@ -219,6 +260,21 @@ test('Fastify keeps an access denial for a manifest URL', async t => {
   assert.equal(res.statusCode, 403)
   assert.equal(res.payload, 'access denied')
 })
+test('Fastify sends each upstream cookie once on assets and fallback routes', async t => {
+  const app = Fastify()
+  t.after(() => app.close())
+  const cookies = ['first=1; Path=/', 'second=2; Path=/']
+  app.addHook('onRequest', async (_request, reply) => {
+    for (const cookie of cookies) reply.header('set-cookie', cookie)
+  })
+  await app.register(fastifyPlugin, options)
+  app.get('/ui/application', () => 'fallback')
+  for (const name of [path, 'application']) {
+    const res = await app.inject('/ui/' + name)
+    assert.equal(res.statusCode, 200)
+    assert.deepEqual(res.headers['set-cookie'], cookies)
+  }
+})
 test('Hono middleware delegates ordinary routes and returns the selected bytes', async () => {
   const app = new Hono()
   app.use('/ui/*', async (ctx, next) => {
@@ -280,6 +336,21 @@ test('Hapi serves manifest assets and leaves application routes to their handler
     const res = await app.inject({ url: '/ui/' + name, method, headers: dictionaryHeaders })
     return { code: res.statusCode, headers: res.headers, body: res.rawPayload }
   })
+})
+
+test('Hapi removes stale raw response headers after negotiation fails', async t => {
+  const { default: Hapi } = await import('@hapi/hapi')
+  const { hapiPlugin } = await import('../src/http/hapi.js')
+  const app = Hapi.server()
+  t.after(() => app.stop())
+  app.ext('onRequest', (request, toolkit) => {
+    request.raw.res.setHeader('content-encoding', 'gzip')
+    return toolkit.continue
+  })
+  await app.register({ plugin: hapiPlugin, options })
+  const res = await app.inject({ url: '/ui/' + path, headers: { 'accept-encoding': '*;q=0' } })
+  assert.equal(res.statusCode, 406)
+  assert.equal(res.headers['content-encoding'], undefined)
 })
 
 test('Hapi can select an asset when the host has no matching route', async t => {

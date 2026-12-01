@@ -34,7 +34,7 @@ export default createUnplugin((options = {}) => {
         return writeBundle(output)
       },
     },
-    rollup: { writeBundle },
+    rollup: { writeBundle: { order: 'post', sequential: true, handler: writeBundle } },
     rolldown: { writeBundle },
     webpack: afterEmit,
     rspack: afterEmit,

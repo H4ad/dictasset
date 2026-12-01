@@ -227,7 +227,13 @@ test('CLI requires exactly one build directory', async t => {
   const second = await release(t)
   const cli = fileURLToPath(new URL('../src/cli.js', import.meta.url))
   const run = promisify(execFile)
-  for (const args of [[], [first, second], [first, '--out', second]]) {
+  for (const args of [
+    [],
+    [first, second],
+    [first, '--out', second],
+    ['--out', first, '--out', second],
+    [`--out=${first}`, `--out=${second}`],
+  ]) {
     await assert.rejects(run(process.execPath, [cli, 'build', ...args]), { code: 1 })
   }
   for (const dir of [first, second]) {

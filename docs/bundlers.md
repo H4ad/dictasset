@@ -56,7 +56,7 @@ export default {
 }
 ```
 
-Run `pnpm exec rollup -c rollup.config.mjs`. In a JavaScript build, call `bundle.write(output)` so Rollup writes the assets and invokes the plugin's `writeBundle` hook.
+Run `pnpm exec rollup -c rollup.config.mjs`. In a JavaScript build, await `bundle.write(output)`. dictasset waits for earlier `writeBundle` hooks to finish before hashing the files. If another plugin uses `order: 'post'` to rewrite files, place it before dictasset.
 
 ## Rolldown
 
@@ -181,7 +181,7 @@ await build({
 })
 ```
 
-Run `node build.mjs`. The plugin writes the manifest after a successful build. A single-file build can use `outfile` with a versioned filename in place of `outdir`.
+Run `node build.mjs`. The plugin writes the manifest after a successful build. For a single-file build, remove `splitting`, `entryNames` and `chunkNames`, then replace `outdir` with an `outfile` such as `dist/app-12345678.js`.
 
 ## Bun
 

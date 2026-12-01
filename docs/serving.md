@@ -15,6 +15,8 @@ The examples use a directory named `dist` in the server's working directory. Its
 | `requestBase` | The prefix the handler receives. It defaults to `publicBase`. If a reverse proxy forwards the example asset as `/assets/editor-12345678.js`, use `requestBase: '/'` and keep `publicBase: '/ui/'`. |
 | `headers` | Response headers to apply to managed assets, such as cache policy. Use immutable caching only for versioned URLs. |
 
+The examples assume every manifest asset has a versioned URL that changes with its contents. They give those assets one year of freshness. Choose a `max-age` that covers the time between a visitor's first download and the upgrade you want to compress. A browser can offer a cached dictionary while it is fresh or when HTTP caching rules explicitly allow stale reuse. [RFC 9842, section 2.2.1](https://www.rfc-editor.org/rfc/rfc9842.html#section-2.2.1)
+
 Keep your existing handler for public files outside the manifest, such as HTML and icons. Put access controls and CORS policy where they apply to the negotiated responses as well. Keep user-specific responses outside the manifest.
 
 ## Node HTTP
@@ -25,7 +27,11 @@ For a standalone asset server, use the handler directly as the request listener.
 import { createServer } from 'node:http'
 import { createNodeHandler } from 'dictasset/node'
 
-const serve = await createNodeHandler({ root: 'dist', publicBase: '/ui/' })
+const serve = await createNodeHandler({
+  root: 'dist',
+  publicBase: '/ui/',
+  headers: { 'cache-control': 'public, max-age=31536000, immutable' },
+})
 createServer(serve).listen(3000)
 ```
 
@@ -58,7 +64,11 @@ import serveStatic from 'serve-static'
 import { expressMiddleware } from 'dictasset/express'
 
 const app = connect()
-app.use(await expressMiddleware({ root: 'dist', publicBase: '/ui/' }))
+app.use(await expressMiddleware({
+  root: 'dist',
+  publicBase: '/ui/',
+  headers: { 'cache-control': 'public, max-age=31536000, immutable' },
+}))
 app.use('/ui', serveStatic('dist'))
 app.listen(3000)
 ```
@@ -72,7 +82,11 @@ import Fastify from 'fastify'
 import { fastifyPlugin } from 'dictasset/fastify'
 
 const app = Fastify()
-await app.register(fastifyPlugin, { root: 'dist', publicBase: '/ui/' })
+await app.register(fastifyPlugin, {
+  root: 'dist',
+  publicBase: '/ui/',
+  headers: { 'cache-control': 'public, max-age=31536000, immutable' },
+})
 app.get('/health', async () => ({ status: 'ok' }))
 await app.listen({ port: 3000 })
 ```
@@ -86,7 +100,11 @@ import Koa from 'koa'
 import { koaMiddleware } from 'dictasset/koa'
 
 const app = new Koa()
-app.use(await koaMiddleware({ root: 'dist', publicBase: '/ui/' }))
+app.use(await koaMiddleware({
+  root: 'dist',
+  publicBase: '/ui/',
+  headers: { 'cache-control': 'public, max-age=31536000, immutable' },
+}))
 app.use(ctx => {
   if (ctx.path === '/health') ctx.body = 'ok'
 })
@@ -102,7 +120,11 @@ import { Hono } from 'hono'
 import { honoMiddleware } from 'dictasset/hono'
 
 const app = new Hono()
-app.use('/ui/*', await honoMiddleware({ root: 'dist', publicBase: '/ui/' }))
+app.use('/ui/*', await honoMiddleware({
+  root: 'dist',
+  publicBase: '/ui/',
+  headers: { 'cache-control': 'public, max-age=31536000, immutable' },
+}))
 app.get('/health', ctx => ctx.text('ok'))
 
 export default app
@@ -118,7 +140,11 @@ import { createApp, eventHandler, toNodeListener } from 'h3'
 import { h3Middleware } from 'dictasset/h3'
 
 const app = createApp()
-app.use(eventHandler(await h3Middleware({ root: 'dist', publicBase: '/ui/' })))
+app.use(eventHandler(await h3Middleware({
+  root: 'dist',
+  publicBase: '/ui/',
+  headers: { 'cache-control': 'public, max-age=31536000, immutable' },
+})))
 app.use('/health', eventHandler(() => 'ok'))
 createServer(toNodeListener(app)).listen(3000)
 ```
@@ -132,7 +158,11 @@ import { H3 } from 'h3'
 import { h3Middleware } from 'dictasset/h3-v2'
 
 const app = new H3()
-app.use(await h3Middleware({ root: 'dist', publicBase: '/ui/' }))
+app.use(await h3Middleware({
+  root: 'dist',
+  publicBase: '/ui/',
+  headers: { 'cache-control': 'public, max-age=31536000, immutable' },
+}))
 app.get('/health', () => 'ok')
 
 export default app
@@ -149,7 +179,11 @@ import { hapiPlugin } from 'dictasset/hapi'
 const server = Hapi.server({ port: 3000 })
 await server.register({
   plugin: hapiPlugin,
-  options: { root: 'dist', publicBase: '/ui/' },
+  options: {
+    root: 'dist',
+    publicBase: '/ui/',
+    headers: { 'cache-control': 'public, max-age=31536000, immutable' },
+  },
 })
 server.route({ method: 'GET', path: '/health', handler: () => 'ok' })
 await server.start()
@@ -165,7 +199,11 @@ import { installNestAssets } from 'dictasset/nest'
 import { AppModule } from './app.module'
 
 const app = await NestFactory.create(AppModule)
-await installNestAssets(app, { root: 'dist', publicBase: '/ui/' })
+await installNestAssets(app, {
+  root: 'dist',
+  publicBase: '/ui/',
+  headers: { 'cache-control': 'public, max-age=31536000, immutable' },
+})
 await app.listen(3000)
 ```
 
@@ -178,7 +216,11 @@ import { installNestAssets } from 'dictasset/nest'
 import { AppModule } from './app.module'
 
 const app = await NestFactory.create(AppModule, new FastifyAdapter())
-await installNestAssets(app, { root: 'dist', publicBase: '/ui/' })
+await installNestAssets(app, {
+  root: 'dist',
+  publicBase: '/ui/',
+  headers: { 'cache-control': 'public, max-age=31536000, immutable' },
+})
 await app.listen(3000)
 ```
 
@@ -190,7 +232,11 @@ Register GET and HEAD on a dedicated public asset route. This handler returns 40
 import { Elysia } from 'elysia'
 import { elysiaHandler } from 'dictasset/elysia'
 
-const serve = await elysiaHandler({ root: 'dist', publicBase: '/ui/' })
+const serve = await elysiaHandler({
+  root: 'dist',
+  publicBase: '/ui/',
+  headers: { 'cache-control': 'public, max-age=31536000, immutable' },
+})
 const app = new Elysia()
   .get('/health', () => 'ok')
   .get('/ui/*', serve)
@@ -206,7 +252,11 @@ Use the Fetch adapter in a server that accepts a `Request` and can read a Node-c
 ```js
 import { createFetchHandler } from 'dictasset/fetch'
 
-const serve = await createFetchHandler({ root: 'dist', publicBase: '/ui/' })
+const serve = await createFetchHandler({
+  root: 'dist',
+  publicBase: '/ui/',
+  headers: { 'cache-control': 'public, max-age=31536000, immutable' },
+})
 
 export async function handleRequest(request) {
   const asset = await serve(request)
@@ -235,10 +285,12 @@ func frontend(directory string) (http.Handler, error) {
     if err != nil {
         return nil, err
     }
-    fallback := http.StripPrefix("/ui", http.FileServerFS(files))
+    fallback := http.StripPrefix("/ui/", http.FileServerFS(files))
     return assets.Handler(fallback), nil
 }
 ```
+
+Set `Cache-Control: public, max-age=31536000, immutable` on successful versioned asset responses in your Go cache middleware or CDN. Keep a separate policy for unversioned files such as HTML.
 
 For a stripped proxy prefix or an embedded build, see the [Go middleware guide](../packages/go/README.md).
 

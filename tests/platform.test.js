@@ -53,3 +53,19 @@ test('Elysia asset route preserves application routes, GET and HEAD', async t =>
   assert.equal((await get('/ui/other')).status, 404)
   assert.equal(await (await get('/health')).text(), 'ok')
 })
+
+test('Elysia preserves host headers and drops obsolete metadata on a 406', async t => {
+  const serve = await elysiaHandler(await setup(t))
+  const app = new Elysia()
+    .onBeforeHandle(({ set }) => {
+      set.headers['Content-Length'] = '37'
+      set.headers['x-host'] = 'upstream'
+    })
+    .get('/ui/*', serve)
+  const res = await app.handle(
+    new Request('http://localhost/ui/app-11111111.js', { headers: { 'accept-encoding': '*;q=0' } }),
+  )
+  assert.equal(res.status, 406)
+  assert.equal(res.headers.get('content-length'), null)
+  assert.equal(res.headers.get('x-host'), 'upstream')
+})

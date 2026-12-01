@@ -1,4 +1,6 @@
+import { appendFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
+import { setTimeout } from 'node:timers/promises'
 
 export async function bundleWith(tool, entry, outDir, filename, previous) {
   const plugin = (await import('dictasset/' + tool)).default({ previous })
@@ -6,7 +8,17 @@ export async function bundleWith(tool, entry, outDir, filename, previous) {
   const output = { dir: outDir, entryFileNames: filename }
   if (tool === 'rollup' || tool === 'rolldown') {
     const api = await import(tool)
-    const bundle = await api[tool]({ input: entry, plugins: [plugin] })
+    const plugins = [plugin]
+    if (tool === 'rollup') {
+      plugins.unshift({
+        name: 'async-footer',
+        async writeBundle() {
+          await setTimeout(100)
+          await appendFile(join(outDir, filename), '\n/* final footer */\n')
+        },
+      })
+    }
+    const bundle = await api[tool]({ input: entry, plugins })
     try {
       await bundle.write(output)
     } finally {

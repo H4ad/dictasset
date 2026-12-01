@@ -1,6 +1,7 @@
 import { open } from 'node:fs/promises'
 import { extname } from 'node:path'
 import { Readable } from 'node:stream'
+import { emptyNegotiationResponse } from './headers.js'
 import { isInternal, loadCatalog } from './catalog.js'
 import { allowsDictionary, mergeVary, representations } from './negotiation.js'
 
@@ -123,6 +124,10 @@ export async function createResolver(options) {
     const asset = assets.get(name)
     if (!asset) return
 
+    if (method === 'HEAD' && request.has('range')) {
+      request = new Headers(request)
+      request.delete('range')
+    }
     const headers = new Headers(options.headers)
     const previous = new Headers()
     if (existingHeaders instanceof Headers || Array.isArray(existingHeaders)) {
@@ -153,7 +158,7 @@ export async function createResolver(options) {
       mergeVary(headers, ['sec-fetch-site', 'sec-fetch-mode', 'origin'])
     if (asset.deltas.length) mergeVary(headers, ['available-dictionary'])
     const candidates = representations(asset, request, headers)
-    if (!candidates.length) return new Response(null, { status: 406, headers })
+    if (!candidates.length) return emptyNegotiationResponse(406, headers)
     for (const candidate of candidates) {
       let handle
       try {
@@ -180,7 +185,7 @@ export async function createResolver(options) {
         throw error
       }
     }
-    return new Response(null, { status: 404, headers })
+    return emptyNegotiationResponse(404, headers)
   }
 }
 

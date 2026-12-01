@@ -40,7 +40,7 @@ async function main([command, ...args]) {
     args,
     allowPositionals: true,
     options: {
-      out: { type: 'string' },
+      out: { type: 'string', multiple: true },
       previous: { type: 'string', multiple: true },
       'min-size': { type: 'string' },
       'min-savings': { type: 'string' },
@@ -49,10 +49,11 @@ async function main([command, ...args]) {
       report: { type: 'string' },
     },
   })
-  if (positionals.length > 1 || (positionals.length && values.out !== undefined)) {
+  const directories = [...positionals, ...(values.out ?? [])]
+  if (directories.length > 1) {
     throw new Error('Specify one build directory, either as an argument or with --out.\n' + usage)
   }
-  const outDir = positionals[0] ?? values.out
+  const [outDir] = directories
   if (!outDir) throw new Error(usage)
   const optionalNumber = value => (value === undefined ? undefined : Number(value))
   const manifest = await buildDictionaries({

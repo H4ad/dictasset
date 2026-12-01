@@ -13,7 +13,10 @@ export async function fastifyPlugin(instance, options) {
     if (payload instanceof Readable) payload.destroy()
     copyHeaders(
       response,
-      (key, value) => reply.header(key, value),
+      (key, value) => {
+        if (key === 'set-cookie') reply.removeHeader(key)
+        reply.header(key, value)
+      },
       key => reply.removeHeader(key),
     )
     reply.code(response.status)

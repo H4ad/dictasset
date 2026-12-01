@@ -25,7 +25,11 @@ export const hapiPlugin = {
       const result = toolkit
         .response(response.body ? Readable.fromWeb(response.body) : null)
         .code(response.status)
-      copyHeaders(response, (key, value) => result.header(key, value))
+      copyHeaders(
+        response,
+        (key, value) => result.header(key, value),
+        key => request.raw.res.removeHeader(key),
+      )
       return result
     })
   },

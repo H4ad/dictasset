@@ -1,6 +1,9 @@
 # dictasset
 
-dictasset implements Compression Dictionary Transport for versioned JavaScript and CSS. Run its CLI after your frontend build or add its plugin to Vite. It uses assets from your last deployment as compression dictionaries for the new release, so a returning browser can download a smaller update. [RFC 9842](https://www.rfc-editor.org/rfc/rfc9842.html)
+dictasset implements Compression Dictionary Transport for versioned JavaScript and CSS. It uses assets from your last deployment as compression dictionaries for the next release, so returning browsers can download smaller updates. [RFC 9842](https://www.rfc-editor.org/rfc/rfc9842.html)
+
+- **Build** with the standalone CLI or integrate with Vite, Rollup, Rolldown, webpack, Rspack, Rsbuild, esbuild, Bun, Farm, or Parcel. [CLI guide](docs/building.md) · [Bundler integrations](docs/bundlers.md)
+- **Serve** with Node HTTP, Fetch, Express, Connect, Fastify, Koa, Hono, H3 (v1 and v2), Hapi, NestJS, Elysia, or Go’s `net/http`. [JavaScript adapters](docs/serving.md) · [Go middleware](packages/go/README.md)
 
 ## Add one step after your build
 

@@ -4,8 +4,23 @@ dictasset implements Compression Dictionary Transport for versioned JavaScript a
 
 ## Build and serve
 
-- **Build** with the standalone CLI or integrate with Vite, Rollup, Rolldown, webpack, Rspack, Rsbuild, esbuild, Bun, Farm, or Parcel. [CLI guide](docs/building.md) · [Bundler integrations](docs/bundlers.md)
-- **Serve** with Node HTTP, Fetch, Express, Connect, Fastify, Koa, Hono, H3 (v1 and v2), Hapi, NestJS, Elysia, or Go’s `net/http`. [JavaScript adapters](docs/serving.md) · [Go middleware](packages/go/README.md)
+**Build.** Run the CLI after your frontend build, or use an integration for Vite, Rollup, Rolldown, webpack, Rspack, Rsbuild, esbuild, Bun, Farm, or Parcel. The first build writes a manifest. On the next release, point dictasset at a saved copy of the previous deployment. It keeps the new JS and CSS files and writes compressed variants alongside them when they meet the savings threshold. [CLI guide](docs/building.md) · [Bundler integrations](docs/bundlers.md)
+
+**Serve.** Deploy the whole build directory. On a first visit, the adapter serves the ordinary asset and advertises it as a dictionary. When a returning browser offers that dictionary, the adapter can send a smaller variant at the new asset’s URL. Adapters are available for Node HTTP, Fetch, Express, Connect, Fastify, Koa, Hono, H3 (v1 and v2), Hapi, NestJS, Elysia, and Go’s `net/http`. [JavaScript adapters](docs/serving.md) · [Go middleware](packages/go/README.md)
+
+For example, this Node server serves the versioned assets listed in the manifest. Route asset requests to it through your HTTPS frontend.
+
+```js
+import { createServer } from 'node:http'
+import { createNodeHandler } from 'dictasset/node'
+
+const assets = await createNodeHandler({
+  root: 'dist',
+  headers: { 'cache-control': 'public, max-age=31536000, immutable' },
+})
+
+createServer(assets).listen(3000)
+```
 
 ### Build with the CLI
 

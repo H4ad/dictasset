@@ -22,9 +22,8 @@ func (a *Assets) Handler(next http.Handler) http.Handler {
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		urlPath := r.URL.Path
-		normalized := path.Clean("/" + strings.TrimPrefix(urlPath, "/"))
-		if strings.HasPrefix(normalized, a.requestBase) &&
-			a.private(strings.TrimPrefix(normalized, a.requestBase)) {
+		normalized := privatePathKey(path.Clean("/" + strings.TrimPrefix(urlPath, "/")))
+		if name, mounted := strings.CutPrefix(normalized, a.privateBase); mounted && a.private(name) {
 			http.NotFound(w, r)
 			return
 		}
@@ -60,8 +59,8 @@ func (a *Assets) Handler(next http.Handler) http.Handler {
 		offers := offers(asset, r, h)
 		for _, offer := range offers {
 			v := offer.representation
-			file, content, ok := a.open(v)
-			if !ok {
+			file, content, randomAccess := a.open(v)
+			if file == nil {
 				continue
 			}
 
@@ -87,17 +86,15 @@ func (a *Assets) Handler(next http.Handler) http.Handler {
 				h.Set("Content-Encoding", v.Encoding)
 			}
 
-			rangeHeader := r.Header.Get("Range")
-			_, seekable := file.(io.ReadSeeker)
-			if rangeHeader != "" && (v.Encoding != "" || (!seekable && strings.Contains(rangeHeader, ","))) {
-				// Streaming files can advance to one range, but multipart ranges may require rewinding.
+			allowRanges := randomAccess && v.Encoding == ""
+			if !allowRanges && r.Header.Get("Range") != "" {
 				request = r.Clone(r.Context())
 				request.Header.Del("Range")
 				request.Header.Del("If-Range")
 			}
 
 			h.Set("ETag", etag)
-			output := &representationWriter{ResponseWriter: w, variant: v}
+			output := &representationWriter{ResponseWriter: w, variant: v, allowRanges: allowRanges}
 			if readable(r, h) {
 				output.registration = asset.header
 			}
@@ -114,6 +111,7 @@ type representationWriter struct {
 	http.ResponseWriter
 	variant      variant
 	registration string
+	allowRanges  bool
 }
 
 func (w *representationWriter) WriteHeader(status int) {
@@ -122,8 +120,11 @@ func (w *representationWriter) WriteHeader(status int) {
 		h.Set("Use-As-Dictionary", w.registration)
 	}
 
-	if w.variant.Encoding != "" {
+	if !w.allowRanges {
 		h.Del("Accept-Ranges")
+	}
+
+	if w.variant.Encoding != "" {
 		if status == http.StatusOK {
 			// ServeContent only sets this itself for unencoded content.
 			h.Set("Content-Length", strconv.FormatInt(w.variant.Size, 10))
@@ -140,8 +141,9 @@ func (w *representationWriter) Unwrap() http.ResponseWriter {
 }
 
 // open checks the sidecar framing against the requested dictionary before any
-// response headers are sent. Most static file systems support seeking directly.
-func (a *Assets) open(v variant) (fs.File, io.ReadSeeker, bool) {
+// response headers are sent. randomAccess is true when ranges can start at an
+// arbitrary offset without reading every preceding byte.
+func (a *Assets) open(v variant) (file fs.File, content io.ReadSeeker, randomAccess bool) {
 	f, err := a.files.Open(v.Path)
 	if err != nil {
 		return nil, nil, false
@@ -170,6 +172,11 @@ func (a *Assets) open(v variant) (fs.File, io.ReadSeeker, bool) {
 		}
 	}
 
+	if at, ok := f.(io.ReaderAt); ok {
+		valid = true
+		return f, io.NewSectionReader(at, 0, v.Size), true
+	}
+
 	if s, ok := f.(io.ReadSeeker); ok {
 		if len(prefix) > 0 {
 			if _, err := s.Seek(0, io.SeekStart); err != nil {
@@ -185,7 +192,7 @@ func (a *Assets) open(v variant) (fs.File, io.ReadSeeker, bool) {
 	// Only a body read advances the underlying stream.
 	stream := &forwardReader{reader: io.MultiReader(bytes.NewReader(prefix), f)}
 	valid = true
-	return f, io.NewSectionReader(stream, 0, v.Size), true
+	return f, io.NewSectionReader(stream, 0, v.Size), false
 }
 
 type forwardReader struct {
@@ -194,16 +201,8 @@ type forwardReader struct {
 }
 
 func (s *forwardReader) ReadAt(p []byte, offset int64) (int, error) {
-	if offset < s.offset {
+	if offset != s.offset {
 		return 0, fs.ErrInvalid
-	}
-
-	if skip := offset - s.offset; skip > 0 {
-		n, err := io.CopyN(io.Discard, s.reader, skip)
-		s.offset += n
-		if err != nil {
-			return 0, err
-		}
 	}
 
 	n, err := io.ReadFull(s.reader, p)

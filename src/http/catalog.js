@@ -7,7 +7,24 @@ const magics = {
   dcb: Buffer.from([0xff, 0x44, 0x43, 0x42]),
 }
 
-export function isInternal(name) {
+function privatePathKey(name) {
+  // Static fallbacks may use case-insensitive storage or Win32 filename rules.
+  return name
+    .toLowerCase()
+    .split('/')
+    .map(part => {
+      const file = part.split(':', 1)[0]
+      let end = file.length
+      while (end > 0 && (file[end - 1] === '.' || file[end - 1] === ' ')) {
+        end--
+      }
+
+      return file.slice(0, end)
+    })
+    .join('/')
+}
+
+function isReserved(name) {
   return (
     name === 'dictasset.json' ||
     name === '.dictasset' ||
@@ -117,10 +134,10 @@ export async function loadCatalog({ root, publicBase = '/', requestBase = public
   }
 
   const assets = new Map()
-  const internal = new Set(['dictasset.json'])
+  const sidecars = new Set()
   for (const entry of manifest.assets) {
     const { path, sha256, registration, variants } = entry
-    if (isInternal(path)) {
+    if (isReserved(path)) {
       throw new Error('Invalid public asset entry')
     }
 
@@ -135,7 +152,7 @@ export async function loadCatalog({ root, publicBase = '/', requestBase = public
       ['gz', 'gzip'],
     ]) {
       const name = path + '.' + extension
-      internal.add(name)
+      sidecars.add(privatePathKey(name))
       const file = await publicFile(dir, name)
       if (file) {
         ordinary.push({ ...file, encoding })
@@ -159,5 +176,10 @@ export async function loadCatalog({ root, publicBase = '/', requestBase = public
     })
   }
 
-  return { assets, internal, base }
+  function isPrivate(name) {
+    const key = privatePathKey(name)
+    return isReserved(key) || sidecars.has(key)
+  }
+
+  return { assets, isPrivate, base }
 }

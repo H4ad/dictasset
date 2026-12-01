@@ -1,8 +1,8 @@
 import { open } from 'node:fs/promises'
-import { extname } from 'node:path'
+import { extname, posix } from 'node:path'
 import { Readable } from 'node:stream'
 import { emptyNegotiationResponse } from './headers.js'
-import { isInternal, loadCatalog } from './catalog.js'
+import { loadCatalog } from './catalog.js'
 import { allowsDictionary, mergeVary, representations } from './negotiation.js'
 
 const types = {
@@ -72,16 +72,45 @@ function byteRange(headers, size, etag, modified) {
   return { start, end }
 }
 
-function requestPath(pathname, base) {
-  const parts = pathname
-    .slice(base.length)
-    .split('/')
-    .map(part => decodeURIComponent(part))
-  if (parts.some(part => part === '..' || part === '.' || /[/\\\0]/.test(part))) {
-    throw new Error('Invalid path')
+function requestPath(pathname, mount) {
+  const parts = []
+  let invalid = false
+  for (const segment of pathname.split('/')) {
+    if (!segment) {
+      continue
+    }
+
+    let part = segment
+    try {
+      part = decodeURIComponent(segment)
+    } catch {
+      invalid = true
+    }
+
+    if (part === '.' || part === '..' || /[/\\\0]/.test(part)) {
+      invalid = true
+    }
+
+    parts.push(part)
   }
 
-  return parts.filter(Boolean).join('/')
+  // Routers can decode, fold case and collapse slashes before the static fallback.
+  const mounted = segments =>
+    mount.every((part, index) => segments[index]?.toLowerCase() === part)
+  if (invalid) {
+    const decodedPath = '/' + parts.join('/').replaceAll('\\', '/')
+    const uncleaned = decodedPath.split('/').filter(Boolean)
+    const cleaned = posix.normalize(decodedPath).split('/').filter(Boolean)
+    if (mounted(uncleaned) || mounted(cleaned)) {
+      throw new Error('Invalid path')
+    }
+
+    return
+  }
+
+  if (mounted(parts)) {
+    return parts.slice(mount.length).join('/')
+  }
 }
 
 async function serve(asset, file, handle, method, request, headers) {
@@ -153,32 +182,32 @@ async function serve(asset, file, handle, method, request, headers) {
 }
 
 export async function createResolver(options) {
-  const { assets, internal, base } = await loadCatalog(options)
-  return async (url, method, request, existingHeaders, caseSensitiveMount = true) => {
+  const { assets, isPrivate, base } = await loadCatalog(options)
+  const mount = base
+    .split('/')
+    .filter(Boolean)
+    .map(part => decodeURIComponent(part).toLowerCase())
+  return async (pathname, method, request, existingHeaders, privateOnly = false) => {
     let name
-    let matchesMount
     try {
-      const pathname = new URL(url).pathname
-      const prefix = pathname.slice(0, base.length)
-      matchesMount = prefix === base
-      if (
-        !matchesMount &&
-        (caseSensitiveMount || prefix.toLowerCase() !== base.toLowerCase())
-      ) {
-        return
-      }
-
-      name = requestPath(pathname, base)
+      name = requestPath(pathname, mount)
     } catch {
       return new Response(null, { status: 400 })
     }
 
-    if (internal.has(name) || isInternal(name)) {
+    if (name === undefined) {
+      return
+    }
+
+    if (isPrivate(name)) {
       return new Response(null, { status: 404 })
     }
 
-    // Only private files need interception through a differently cased mount.
-    if (!matchesMount || (method !== 'GET' && method !== 'HEAD')) {
+    if (
+      privateOnly ||
+      !pathname.startsWith(base) ||
+      (method !== 'GET' && method !== 'HEAD')
+    ) {
       return
     }
 
@@ -278,5 +307,5 @@ export async function createResolver(options) {
 export async function createFetchHandler(options) {
   const resolve = await createResolver(options)
   return (request, headers) =>
-    resolve(request.url, request.method, request.headers, headers)
+    resolve(new URL(request.url).pathname, request.method, request.headers, headers)
 }

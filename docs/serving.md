@@ -19,6 +19,8 @@ The examples assume every manifest asset has a versioned URL that changes with i
 
 Keep your existing handler for public files outside the manifest, such as HTML and icons. Put access controls and CORS policy where they apply to the negotiated responses as well. Keep user-specific responses outside the manifest.
 
+Mount dictasset wherever a static handler can serve the release directory. Within that mount, dictasset reserves the manifest, its staging directory, dictionary sidecars and the indexed assets’ ordinary compressed siblings, including case variants. A separate static mount or CDN origin serving the same directory needs its own private-file rules.
+
 ## Node HTTP
 
 For a standalone asset server, use the handler directly as the request listener. It serves GET and HEAD for manifest assets and returns 404 for misses.
@@ -79,7 +81,7 @@ app.listen(3000)
 
 ## Fastify
 
-Register the plugin in the same scope as your public files. It uses the `onSend` hook, so an asset listed in the manifest can be served even without a route for that filename. The host keeps control of non-asset routes and explicit errors such as a 403.
+Register the plugin in the same scope as your public files. It uses the `onSend` hook, so an asset listed in the manifest can be served even without a route for that filename. The host keeps control of non-asset routes and explicit errors, including a 403 set on the Fastify reply or returned in a Fetch `Response`.
 
 ```js
 import Fastify from 'fastify'

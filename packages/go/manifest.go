@@ -28,9 +28,11 @@ type Options struct {
 // Assets is an immutable index of one release. A single index is safe for
 // concurrent requests. Open a new index when activating another release.
 type Assets struct {
-	files       fs.FS
-	requestBase string
-	assets      map[string]assetEntry
+	files          fs.FS
+	requestBase    string
+	privateBase    string
+	assets         map[string]assetEntry
+	sidecarSources map[string]struct{}
 }
 
 type manifest struct {
@@ -101,9 +103,11 @@ func Open(files fs.FS, options Options) (*Assets, error) {
 	}
 
 	result := &Assets{
-		files:       files,
-		requestBase: requestBase,
-		assets:      make(map[string]assetEntry, len(m.Assets)),
+		files:          files,
+		requestBase:    requestBase,
+		privateBase:    privatePathKey(requestBase),
+		assets:         make(map[string]assetEntry, len(m.Assets)),
+		sidecarSources: make(map[string]struct{}, len(m.Assets)),
 	}
 
 	for _, a := range m.Assets {
@@ -167,6 +171,7 @@ func Open(files fs.FS, options Options) (*Assets, error) {
 
 		a.Variants = list
 		result.assets[a.Path] = a
+		result.sidecarSources[privatePathKey(a.Path)] = struct{}{}
 	}
 
 	return result, nil
@@ -197,6 +202,23 @@ func mountPath(raw string) (string, error) {
 func safePath(s string) bool {
 	return s != "." && fs.ValidPath(s) && !strings.ContainsAny(s, "\\?#") &&
 		strings.IndexFunc(s, unicode.IsControl) == -1
+}
+
+// Fallback filesystems can fold case, ignore trailing dots and spaces, or
+// recognize Windows stream names. Use their aliases only for private checks.
+func privatePathKey(name string) string {
+	name = strings.ToLower(name)
+	if !strings.ContainsAny(name, ": ") && !strings.Contains(name, "./") && !strings.HasSuffix(name, ".") {
+		return name
+	}
+
+	parts := strings.Split(name, "/")
+	for i, part := range parts {
+		file, _, _ := strings.Cut(part, ":")
+		parts[i] = strings.TrimRight(file, " .")
+	}
+
+	return strings.Join(parts, "/")
 }
 
 func privatePath(s string) bool {
@@ -251,7 +273,7 @@ func (a *Assets) private(s string) bool {
 
 	switch path.Ext(s) {
 	case ".br", ".gz":
-		_, ok := a.assets[strings.TrimSuffix(s, path.Ext(s))]
+		_, ok := a.sidecarSources[strings.TrimSuffix(s, path.Ext(s))]
 		return ok
 	}
 

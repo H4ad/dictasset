@@ -4,6 +4,7 @@ import { cp, mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises'
 import Shot from '@hapi/shot'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { Readable } from 'node:stream'
 import { after, before, test } from 'node:test'
 import { gzipSync } from 'node:zlib'
 import express from 'express'
@@ -309,6 +310,18 @@ test('Fastify plugin handles assets within registration scope and permits other 
   })
 })
 
+test('Fastify uses its configured query delimiter for asset routes', async t => {
+  for (const useSemicolonDelimiter of [true, false]) {
+    const app = Fastify({ routerOptions: { useSemicolonDelimiter } })
+    t.after(() => app.close())
+    await app.register(fastifyPlugin, options)
+    app.get('/ui/*', () => 'fallback')
+
+    const res = await app.inject('/ui/' + path + ';theme=light')
+    assert.equal(res.payload, useSemicolonDelimiter ? text : 'fallback')
+  }
+})
+
 test('Fastify keeps an access denial for a manifest URL', async t => {
   const app = Fastify()
   t.after(() => app.close())
@@ -318,6 +331,101 @@ test('Fastify keeps an access denial for a manifest URL', async t => {
   const res = await app.inject({ url: '/ui/' + path, headers: dictionaryHeaders })
   assert.equal(res.statusCode, 403)
   assert.equal(res.payload, 'access denied')
+})
+
+test('Fastify respects the status and headers of a native Response', async t => {
+  const app = Fastify()
+  t.after(() => app.close())
+  await app.register(fastifyPlugin, options)
+  app.get('/ui/' + path, request => {
+    const status = request.headers['x-result'] === 'denied' ? 403 : 200
+    return new Response('route body', { status, headers: { 'cache-control': 'private' } })
+  })
+
+  const denied = await app.inject({
+    url: '/ui/' + path,
+    headers: { 'x-result': 'denied' },
+  })
+  assert.equal(denied.statusCode, 403)
+  assert.equal(denied.payload, 'route body')
+  assert.equal(denied.headers['cache-control'], 'private')
+
+  const asset = await app.inject('/ui/' + path)
+  assert.equal(asset.statusCode, 200)
+  assert.equal(asset.payload, text)
+  assert.equal(asset.headers['cache-control'], 'private')
+})
+
+test('Fastify releases each discarded response body on GET and HEAD', async t => {
+  const app = Fastify({ exposeHeadRoutes: false })
+  t.after(() => app.close())
+  await app.register(fastifyPlugin, options)
+
+  let discarded = 0
+  app.route({
+    method: ['GET', 'HEAD'],
+    url: '/ui/' + path,
+    handler(request) {
+      if (request.headers['x-body'] === 'node') {
+        return new Readable({
+          read() {},
+          destroy(error, done) {
+            discarded++
+            done(error)
+          },
+        })
+      }
+
+      const body = new ReadableStream({
+        cancel() {
+          discarded++
+        },
+      })
+      if (request.headers['x-body'] === 'response') {
+        return new Response(body)
+      }
+
+      return body
+    },
+  })
+
+  for (const method of ['GET', 'HEAD']) {
+    for (const kind of ['node', 'web', 'response']) {
+      discarded = 0
+      const res = await app.inject({
+        method,
+        url: '/ui/' + path,
+        headers: { 'x-body': kind },
+      })
+      assert.equal(res.statusCode, 200)
+      assert.equal(res.payload, method === 'HEAD' ? '' : text)
+      assert.equal(discarded, 1, method + ' ' + kind)
+    }
+  }
+})
+
+test('Fastify checks private filenames before returning host partial or cached responses', async t => {
+  const app = Fastify()
+  t.after(() => app.close())
+  await app.register(fastifyPlugin, options)
+  app.get('/ui/*', (request, reply) => {
+    if (request.headers['if-none-match']) {
+      return new Response(null, { status: 304 })
+    }
+
+    return reply.code(206).send('part')
+  })
+
+  for (const [headers, status] of [
+    [{}, 206],
+    [{ 'if-none-match': '"current"' }, 304],
+  ]) {
+    const publicFile = await app.inject({ url: '/ui/' + path, headers })
+    assert.equal(publicFile.statusCode, status)
+    const internal = await app.inject({ url: '/ui/dictasset.json', headers })
+    assert.equal(internal.statusCode, 404)
+    assert.equal(internal.payload, '')
+  }
 })
 
 test('Fastify sends each upstream cookie once on assets and fallback routes', async t => {
@@ -385,6 +493,38 @@ test('H3 v2 uses the Fetch-based middleware lifecycle', async () => {
   })
 })
 
+test('H3 v2 sends each configured and staged cookie once', async () => {
+  const { H3 } = await import('h3-v2')
+  const { h3Middleware: middleware } = await import('../src/http/h3-v2.js')
+  const configured = 'asset=1; Path=/ui'
+  const staged = ['theme=dark; Path=/', 'locale=en; Path=/']
+  const app = new H3()
+    .use((event, next) => {
+      for (const cookie of staged) {
+        event.res.headers.append('set-cookie', cookie)
+      }
+
+      return next()
+    })
+    .use(await middleware({ ...options, headers: { 'set-cookie': configured } }))
+    .get('/ui/application', () => 'fallback')
+
+  const asset = await app.fetch(new Request('http://localhost/ui/' + path))
+  assert.deepEqual(asset.headers.getSetCookie(), [configured, ...staged])
+  assert.equal(await asset.text(), text)
+
+  const refused = await app.fetch(
+    new Request('http://localhost/ui/' + path, {
+      headers: { 'accept-encoding': '*;q=0' },
+    }),
+  )
+  assert.equal(refused.status, 406)
+  assert.deepEqual(refused.headers.getSetCookie(), [configured, ...staged])
+
+  const fallback = await app.fetch(new Request('http://localhost/ui/application'))
+  assert.deepEqual(fallback.headers.getSetCookie(), staged)
+})
+
 test('Hapi serves manifest assets and leaves application routes to their handlers', async t => {
   const { default: Hapi } = await import('@hapi/hapi')
   const { hapiPlugin } = await import('../src/http/hapi.js')
@@ -449,6 +589,27 @@ test('Hapi can select an asset when the host has no matching route', async t => 
   assert.deepEqual(res.rawPayload, bytes)
 })
 
+test('Hapi preserves public partial responses and applies its private-file policy', async t => {
+  const { default: Hapi } = await import('@hapi/hapi')
+  const { hapiPlugin } = await import('../src/http/hapi.js')
+  const app = Hapi.server()
+  t.after(() => app.stop())
+  await app.register({ plugin: hapiPlugin, options })
+  app.route({
+    method: 'GET',
+    path: '/ui/{name*}',
+    handler: (_request, toolkit) => toolkit.response('part').code(206),
+  })
+
+  const publicPart = await app.inject('/ui/' + path)
+  const reserved = await app.inject('/ui/dictasset.json')
+
+  assert.equal(publicPart.statusCode, 206)
+  assert.equal(publicPart.payload, 'part')
+  assert.equal(reserved.statusCode, 404)
+  assert.equal(reserved.payload, '')
+})
+
 test('requestBase serves stripped request paths and advertises the browser-visible public mount', async () => {
   const split = { ...options, publicBase: '/ui', requestBase: '/' }
   const app = express()
@@ -478,17 +639,19 @@ test('requestBase serves stripped request paths and advertises the browser-visib
   assert.equal(await fetchHandler(new Request('http://localhost/ui/' + path)), undefined)
 })
 
-test('global Express middleware protects private files for the configured routing case policy', async () => {
+test('global Express middleware protects private files across mounting policies', async () => {
   for (const caseSensitive of [false, true]) {
     const app = express()
-    app.set('case sensitive routing', caseSensitive)
+    app.set('case sensitive routing', !caseSensitive)
+    const router = express.Router({ caseSensitive })
+    router.use('/ui', express.static(root))
     app.use(await expressMiddleware(options))
-    app.use('/ui', express.static(root))
+    app.use(router)
     app.use((_req, res) => res.status(418).end())
 
     const send = nodeAPI(app, '/UI/')
-    assert.equal((await send('dictasset.json')).code, caseSensitive ? 418 : 404)
-    assert.equal((await send(path + '.gz')).code, caseSensitive ? 418 : 404)
+    assert.equal((await send('dictasset.json')).code, 404)
+    assert.equal((await send(path + '.gz')).code, 404)
     assert.equal((await send('index.html')).code, caseSensitive ? 418 : 200)
   }
 })

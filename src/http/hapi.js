@@ -17,13 +17,15 @@ export const hapiPlugin = {
         ) {
           return toolkit.continue
         }
-      } else if (previous.statusCode !== 200) {
+      } else if (previous.statusCode >= 300 && previous.statusCode !== 304) {
         return toolkit.continue
       }
 
       const headers = { ...request.raw.res.getHeaders(), ...previous.headers }
       delete headers['content-type'] // The previous handler may have produced a different representation.
-      const response = await resolve(request.raw.req, headers)
+      const response = await resolve(request.raw.req, headers, {
+        privateOnly: !previous.isBoom && previous.statusCode !== 200,
+      })
       if (!response) {
         return toolkit.continue
       }

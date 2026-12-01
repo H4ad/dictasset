@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"io"
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
@@ -219,6 +220,56 @@ func TestFallbackReceivesOnlyValidMountPaths(t *testing.T) {
 	}
 }
 
+func TestPrivateAliasesAndPublicNames(t *testing.T) {
+	files := fixture(t)
+	var m manifest
+	if err := json.Unmarshal(files[manifestName].Data, &m); err != nil {
+		t.Fatal(err)
+	}
+
+	// Older builds could list a case variant of the staging directory as public.
+	legacy := ".DICTASSET/legacy.js"
+	files[legacy] = &fstest.MapFile{Data: newBytes}
+	m.Assets = append(m.Assets, assetEntry{
+		Path: legacy, Family: legacy, SHA256: hex.EncodeToString(newHash[:]), Variants: []variant{},
+	})
+	files[manifestName].Data = jsonBytes(t, m)
+
+	h := newHandler(t, files, "/console/")
+	if got := get(t, h, "GET", "/console/"+assetName, nil); got.Code != 200 || !bytes.Equal(got.Body.Bytes(), newBytes) {
+		t.Fatal("public asset unavailable in release containing a private alias")
+	}
+
+	for _, target := range []string{
+		"/console/" + legacy,
+		"/console/DictAsset.JSON",
+		"/CONSOLE/.DICTASSET/metadata",
+		"/console/assets/unlisted.DCZ",
+		"/console/" + strings.ToUpper(assetName) + ".BR",
+		"/console/" + assetName + ".GZ",
+	} {
+		if got := get(t, h, "HEAD", target, nil).Code; got != http.StatusNotFound {
+			t.Errorf("private path %q: got %d", target, got)
+		}
+	}
+
+	// Public lookup stays case-sensitive, and ordinary archives still reach the fallback.
+	for _, name := range []string{strings.ToUpper(assetName), "downloads/ARCHIVE.GZ"} {
+		if got := get(t, h, "GET", "/console/"+name, nil).Code; got != 418 {
+			t.Errorf("public fallback %q: got %d", name, got)
+		}
+	}
+
+	for name, want := range map[string]string{
+		"Release. /App.js. ":    "release/app.js",
+		"Release/App.js:stream": "release/app.js",
+	} {
+		if got := privatePathKey(name); got != want {
+			t.Errorf("private key for %q = %q, want %q", name, got, want)
+		}
+	}
+}
+
 func TestFallbackHeadersAndCORS(t *testing.T) {
 	h := newHandler(t, fixture(t), "")
 	headers := map[string]string{
@@ -321,7 +372,7 @@ func TestNonSeekableFS(t *testing.T) {
 	bodyReads = 0
 	headers = map[string]string{"Range": "bytes=5-9"}
 	head = get(t, h, "HEAD", "/"+assetName, headers)
-	if head.Code != 206 || head.Body.Len() != 0 || bodyReads != 0 {
+	if head.Code != 200 || head.Body.Len() != 0 || bodyReads != 0 || head.Header().Get("Accept-Ranges") != "" {
 		t.Fatalf("identity HEAD: status %d, read %d bytes", head.Code, bodyReads)
 	}
 
@@ -333,7 +384,8 @@ func TestNonSeekableFS(t *testing.T) {
 
 	delete(headers, "If-None-Match")
 	w = get(t, h, "GET", "/"+assetName, headers)
-	if w.Code != 206 || !bytes.Equal(w.Body.Bytes(), newBytes[5:10]) || bodyReads != 10 {
+	if w.Code != 200 || !bytes.Equal(w.Body.Bytes(), newBytes) || bodyReads != len(newBytes) ||
+		w.Header().Get("Accept-Ranges") != "" || w.Header().Get("Content-Range") != "" {
 		t.Fatalf("single range: status %d, read %d bytes", w.Code, bodyReads)
 	}
 
@@ -342,6 +394,44 @@ func TestNonSeekableFS(t *testing.T) {
 	if w.Code != 200 || !bytes.Equal(w.Body.Bytes(), newBytes) {
 		t.Fatal("multipart request on streaming filesystem did not receive the full asset")
 	}
+}
+
+func TestReaderAtRange(t *testing.T) {
+	files := fixture(t)
+	bytesRead := 0
+	h := newHandler(t, readerAtFS{files, &bytesRead}, "")
+	bytesRead = 0
+
+	w := get(t, h, "GET", "/"+assetName, map[string]string{"Range": "bytes=5-9"})
+	if w.Code != 206 || !bytes.Equal(w.Body.Bytes(), newBytes[5:10]) ||
+		w.Header().Get("Accept-Ranges") != "bytes" || bytesRead != 5 {
+		t.Fatalf("random access range: status %d, read %d bytes", w.Code, bytesRead)
+	}
+}
+
+type readerAtFS struct {
+	fstest.MapFS
+	bytesRead *int
+}
+
+func (s readerAtFS) Open(name string) (fs.File, error) {
+	f, err := s.MapFS.Open(name)
+	if err != nil {
+		return nil, err
+	}
+
+	return readerAtFile{streamFile{f, s.bytesRead}, bytes.NewReader(s.MapFS[name].Data)}, nil
+}
+
+type readerAtFile struct {
+	streamFile
+	reader io.ReaderAt
+}
+
+func (f readerAtFile) ReadAt(p []byte, offset int64) (int, error) {
+	n, err := f.reader.ReadAt(p, offset)
+	*f.bytesRead += n
+	return n, err
 }
 
 type streamFS struct {

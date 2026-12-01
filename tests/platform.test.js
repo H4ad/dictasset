@@ -68,21 +68,36 @@ test('Elysia asset route preserves application routes, GET and HEAD', async t =>
   assert.equal(await health.text(), 'ok')
 })
 
-test('Elysia preserves host headers and drops obsolete metadata on a 406', async t => {
+test('Elysia finalizes representation headers from the selected response', async t => {
   const serve = await elysiaHandler(await setup(t))
   const app = new Elysia()
     .onBeforeHandle(({ set }) => {
       set.headers['Content-Length'] = '37'
+      set.headers['Content-Encoding'] = 'gzip'
+      set.headers['Content-Range'] = 'bytes 0-36/50'
       set.headers['x-host'] = 'upstream'
     })
     .get('/ui/*', serve)
 
-  const res = await app.handle(
-    new Request('http://localhost/ui/app-11111111.js', {
-      headers: { 'accept-encoding': '*;q=0' },
-    }),
-  )
-  assert.equal(res.status, 406)
-  assert.equal(res.headers.get('content-length'), null)
-  assert.equal(res.headers.get('x-host'), 'upstream')
+  const get = headers =>
+    app.handle(new Request('http://localhost/ui/app-11111111.js', { headers }))
+  const asset = await get({})
+  assert.equal(asset.headers.get('content-encoding'), null)
+  assert.equal(asset.headers.get('content-range'), null)
+  assert.equal(asset.headers.get('content-length'), String('console.log(1)'.length))
+  assert.equal(await asset.text(), 'console.log(1)')
+
+  for (const [headers, status] of [
+    [{ 'if-none-match': asset.headers.get('etag') }, 304],
+    [{ 'if-match': '"older"' }, 412],
+    [{ range: 'bytes=100-200' }, 416],
+    [{ 'accept-encoding': '*;q=0' }, 406],
+  ]) {
+    const res = await get(headers)
+    assert.equal(res.status, status)
+    assert.equal(res.headers.get('content-length'), null)
+    assert.equal(res.headers.get('content-encoding'), null)
+    assert.equal(res.headers.get('content-range'), status === 416 ? 'bytes */14' : null)
+    assert.equal(res.headers.get('x-host'), 'upstream')
+  }
 })

@@ -115,6 +115,7 @@
     "README.md",
     "LICENSE",
     "docs",
+    "skills",
     "packages/go/README.md"
   ],
   "scripts": {

@@ -1,6 +1,6 @@
 # dictasset
 
-dictasset implements Compression Dictionary Transport for versioned JavaScript and CSS. Run its CLI after your frontend build. It uses assets from your last deployment as compression dictionaries for the new release, so a returning browser can download a smaller update. [RFC 9842](https://www.rfc-editor.org/rfc/rfc9842.html)
+dictasset implements Compression Dictionary Transport for versioned JavaScript and CSS. Run its CLI after your frontend build or add its plugin to Vite. It uses assets from your last deployment as compression dictionaries for the new release, so a returning browser can download a smaller update. [RFC 9842](https://www.rfc-editor.org/rfc/rfc9842.html)
 
 ## Add one step after your build
 
@@ -27,6 +27,29 @@ mkdir -p reports
 pnpm exec dictasset build ./dist --previous ./releases/v1 \
   --report ./reports/upgrade.json
 ```
+
+## Use the Vite plugin
+
+For a Vite app, add the plugin to your existing Vite config. It runs the dictionary build after Vite writes the production assets, so you can skip the separate CLI step.
+
+```js
+import { defineConfig } from 'vite'
+import dictionaries from 'dictasset/vite'
+
+const previous = process.env.PREVIOUS_BUILD
+
+export default defineConfig({
+  plugins: [dictionaries({ previous: previous ? [previous] : [] })],
+})
+```
+
+Build v1 with `PREVIOUS_BUILD` unset and save the deployed output as shown above. After changing the app, point the next build at that snapshot.
+
+```sh
+PREVIOUS_BUILD=./releases/v1 pnpm exec vite build
+```
+
+The plugin writes the same manifest and variant files shown below. [Bundler guide](docs/bundlers.md#vite)
 
 ## Read the result
 

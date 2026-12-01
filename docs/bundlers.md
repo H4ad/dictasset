@@ -33,7 +33,7 @@ export default defineConfig({
 })
 ```
 
-Run `pnpm exec vite build`. The plugin runs on the client build and writes the manifest in Vite's output directory, normally `dist`. If you already use the [Vite GitHub Actions example](../README.md#build-a-vite-site-with-github-actions), the action performs this step.
+Run `pnpm exec vite build`. The plugin runs on the client build and writes the manifest in Vite's output directory, normally `dist`. If you already use the [Vite GitHub Actions example](action.md#build-a-vite-site-with-github-actions), the action performs this step.
 
 ## Rollup
 

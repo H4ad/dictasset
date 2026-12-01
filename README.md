@@ -1,70 +1,92 @@
 # dictasset
 
-dictasset lets a returning browser download a changed JavaScript or CSS file compressed against the version it already has. On the first visit, your server sends the ordinary asset and advertises it as a dictionary. On a later release, a browser that retained it can request a smaller response at the new asset's URL. [How dictasset works](docs/how-it-works.md)
+dictasset implements Compression Dictionary Transport for versioned JavaScript and CSS. Run its CLI after your frontend build or add its plugin to Vite. It uses assets from your last deployment as compression dictionaries for the new release, so a returning browser can download a smaller update. [RFC 9842](https://www.rfc-editor.org/rfc/rfc9842.html)
 
-## Build a Vite site with GitHub Actions
+## Add one step after your build
 
-This workflow assumes an npm-based Vite app whose build writes to `dist`. The release action runs after Vite and supplies the codecs. Keep your existing Vite config. Leave the run ID empty for the first build. For an upgrade, enter the ID of the run in this repository that produced the deployed `web-dist` artifact.
+Start in a frontend project whose production build writes hashed assets to `dist`. The CLI needs Node 22.14 or later. For upgrades with both default encodings, install the Brotli CLI (1.1+ with dictionary support) and Zstandard CLI (1.5+) on the build machine. [Build requirements](docs/building.md)
 
-```yaml
-name: Build web release
-on:
-  workflow_dispatch:
-    inputs:
-      previous_run:
-        description: Run ID of the previously deployed web release
-        type: string
-        required: false
-
-permissions:
-  contents: read
-  actions: read
-
-jobs:
-  build:
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-node@v6
-        with:
-          node-version: 22
-      - run: npm ci
-      - run: npm run build
-
-      - uses: actions/download-artifact@v8
-        if: inputs.previous_run != ''
-        with:
-          name: web-dist
-          path: previous-dist
-          run-id: ${{ inputs.previous_run }}
-          github-token: ${{ github.token }}
-
-      - uses: H4ad/dictasset@f5778b2d344c0637d3782d8d8e5c596e68c69e72
-        with:
-          out-dir: dist
-          previous: ${{ inputs.previous_run && 'previous-dist' || '' }}
-
-      - uses: actions/upload-artifact@v7
-        with:
-          name: web-dist
-          path: dist/
-          include-hidden-files: true
+```sh
+pnpm add dictasset
+pnpm run build
+pnpm exec dictasset build ./dist
 ```
 
-Deploy the whole `web-dist` artifact together. Put a dictasset HTTP adapter in front of your static handler so it can advertise dictionaries and select a matching variant over HTTPS.
+The first run writes a manifest. Deploy the whole output using a dictasset HTTP adapter so browsers can register eligible scripts and styles as dictionaries. Keep a snapshot of the exact build you deployed.
+
+```sh
+mkdir -p releases
+cp -R dist releases/v1
+```
+
+On the next release, run your build as usual and point dictasset at that snapshot. Request the optional report to see how many bytes each variant saves.
+
+```sh
+pnpm run build
+mkdir -p reports
+pnpm exec dictasset build ./dist --previous ./releases/v1 \
+  --report ./reports/upgrade.json
+```
+
+## Use the Vite plugin
+
+For a Vite app, add the plugin to your existing Vite config. It runs the dictionary build after Vite writes the production assets, so you can skip the separate CLI step.
+
+```js
+import { defineConfig } from 'vite'
+import dictionaries from 'dictasset/vite'
+
+const previous = process.env.PREVIOUS_BUILD
+
+export default defineConfig({
+  plugins: [dictionaries({ previous: previous ? [previous] : [] })],
+})
+```
+
+Build v1 with `PREVIOUS_BUILD` unset and save the deployed output as shown above. After changing the app, point the next build at that snapshot.
+
+```sh
+PREVIOUS_BUILD=./releases/v1 pnpm exec vite build
+```
+
+The plugin writes the same manifest and variant files shown below. [Bundler guide](docs/bundlers.md#vite)
+
+## Read the result
+
+In this example, a catalog script contains 2,048 item labels. The second release changes one string from “Search” to “Search catalog”. The frontend build emits the script and its gzip copy. dictasset adds the manifest and two variants. Here `<v1-sha256>` stands for the digest of the original v1 script.
+
+```text
+dist/
+├── dictasset.json
+└── assets/
+    ├── catalog-711fc750.js
+    ├── catalog-711fc750.js.gz
+    ├── catalog-711fc750.js.<v1-sha256>.dcb
+    └── catalog-711fc750.js.<v1-sha256>.dcz
+```
+
+The build report gives these sizes for the updated script, including dictionary framing.
+
+| Response body | Bytes | Bytes saved vs. gzip |
+| --- | ---: | ---: |
+| Ordinary gzip | 4,574 | 0 |
+| Dictionary Brotli (`dcb`) | 58 | 4,516 |
+| Dictionary Zstandard (`dcz`) | 74 | 4,500 |
+
+To read the same figures from your report, print the encoding, ordinary baseline, encoded size and bytes saved for each variant the CLI wrote.
+
+```sh
+jq -r '.variants[] | select(.status == "written") |
+  [.encoding, .baselineBytes, .wireBytes, .savingsBytes] | @tsv' reports/upgrade.json
+```
+
+Deploy the updated directory and open it with the JavaScript adapter or Go middleware for your server. Both visitors request the same v2 script URL over HTTPS. A browser that offers the matching v1 dictionary can receive one of the smaller bodies. A fresh browser that accepts gzip can receive the gzip copy. [JavaScript adapters and CDN setup](docs/serving.md) · [Go middleware](packages/go/README.md)
 
 ## Guides
 
-- [Build a release](docs/building.md) with `pnpm exec dictasset build ./dist` or the JavaScript API.
-- [Use a bundler plugin](docs/bundlers.md) to generate variants during the production build. The examples use [`PREVIOUS_BUILD`](docs/bundlers.md#what-to-set-previous_build-to) for the directory containing the previous deployment’s assets.
-- Serve the build with a [JavaScript HTTP adapter](docs/serving.md) or [Go middleware](packages/go/README.md).
-- [Configure the release action](docs/action.md) with history from GitHub Releases, the Actions cache, or container images.
-- [Verify a release](docs/verification.md) by decoding a variant and checking negotiation through your CDN.
-- [Use the dictasset agent skill](skills/dictasset/SKILL.md) to integrate the library into an app.
-- [Develop and test dictasset](docs/development.md) in a local checkout.
-
-## Further reading
-
-- Cloudflare walks through two deployments of a JavaScript bundle where only a small configuration block changes. Its demo shows why retaining the old bundle can save a returning visitor most of the download. [Cloudflare’s shared dictionary demo](https://blog.cloudflare.com/shared-dictionaries/)
-- Google Search used a separate dictionary for results pages. Across Chrome users, including first visits, HTML responses averaged 23% fewer bytes than with standard Brotli. [Google Search case study](https://developer.chrome.com/blog/search-compression-dictionaries)
-- MDN explains how browsers store dictionaries and select them for later requests. [MDN’s HTTP guide](https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/Compression_dictionary_transport) · [Protocol specification (RFC 9842)](https://www.rfc-editor.org/rfc/rfc9842.html)
+- [Build options and filename matching](docs/building.md)
+- [Vite and other bundler plugins](docs/bundlers.md)
+- [Restore previous builds in GitHub Actions](docs/action.md)
+- [Follow an upgrade in the browser](docs/how-it-works.md)
+- [Verify a deployed release](docs/verification.md)
+- [Develop and test dictasset](docs/development.md) · [Agent skill](skills/dictasset/SKILL.md)

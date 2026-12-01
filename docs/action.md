@@ -2,8 +2,6 @@
 
 Run the action after bundling, ordinary gzip/Brotli compression and any edits to the emitted files. Package the resulting directory as a unit. A first release writes dictionary advertisements that can benefit returning visitors after the next upgrade.
 
-To restore the deployed build by workflow run ID, see the [Vite workflow using a run artifact](../README.md#build-a-vite-site-with-github-actions).
-
 The action runs on `ubuntu-24.04`, sets up Node 22 and calls the CLI included with the action. It checks both native codecs with a dictionary round trip and installs the Ubuntu packages if needed. Ubuntu 24.04 provides Brotli 1.1 and Zstandard 1.5. If the installed Brotli package lacks dictionary support, the action builds a SHA-256-pinned upstream release into the job's temporary directory. [Ubuntu Brotli package](https://packages.ubuntu.com/noble/brotli) · [Ubuntu Zstandard package](https://packages.ubuntu.com/noble/zstd)
 
 ## Previous build directories
@@ -22,6 +20,57 @@ In a release job that has already built the current UI, restore one or more prev
 ```
 
 The `manifest` step output is the absolute path to the generated manifest. The packaged release also needs the public assets, ordinary representations and every dictionary variant referenced by the manifest. Keep a separate build directory per release. The builder can reuse the output directory on a retry.
+
+## Build a Vite site with GitHub Actions
+
+This workflow assumes an npm-based Vite app whose build writes to `dist`. The release action runs after Vite and supplies the codecs. Keep your existing Vite config. Leave the run ID empty for the first build. For an upgrade, enter the ID of the run in this repository that produced the deployed `web-dist` artifact.
+
+```yaml
+name: Build web release
+on:
+  workflow_dispatch:
+    inputs:
+      previous_run:
+        description: Run ID of the previously deployed web release
+        type: string
+        required: false
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm run build
+
+      - uses: actions/download-artifact@v8
+        if: inputs.previous_run != ''
+        with:
+          name: web-dist
+          path: previous-dist
+          run-id: ${{ inputs.previous_run }}
+          github-token: ${{ github.token }}
+
+      - uses: H4ad/dictasset@f5778b2d344c0637d3782d8d8e5c596e68c69e72
+        with:
+          out-dir: dist
+          previous: ${{ inputs.previous_run && 'previous-dist' || '' }}
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: web-dist
+          path: dist/
+          include-hidden-files: true
+```
+
+Deploy the whole `web-dist` artifact together. Put a dictasset HTTP adapter in front of your static handler so it can advertise dictionaries and select a matching variant over HTTPS.
 
 ## Restore a build from GitHub Releases
 

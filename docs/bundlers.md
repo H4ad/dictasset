@@ -4,7 +4,19 @@ Install `dictasset` in the project that builds your frontend (`pnpm add -D dicta
 
 [Vite](#vite) · [Rollup](#rollup) · [Rolldown](#rolldown) · [webpack](#webpack) · [Rspack](#rspack) · [Rsbuild](#rsbuild) · [esbuild](#esbuild) · [Bun](#bun) · [Farm](#farm) · [Parcel](#parcel) · [unplugin](#unplugin)
 
-For the first build, leave `PREVIOUS_BUILD` unset. A manifest named `dictasset.json` in the build directory lists the eligible assets. Before the next build, restore the previously deployed directory outside the current output and set `PREVIOUS_BUILD` to its absolute path. Run the same build command again. Changed assets can now have `dcb` and `dcz` variants. Build into a clean output directory so old hashed files cannot make a registration pattern ambiguous. See the [build guide](building.md) for codec prerequisites, multiple previous releases, and custom filename rules.
+## What to set `PREVIOUS_BUILD` to
+
+`PREVIOUS_BUILD` is an optional environment variable used by the example bundler configs. Set it to the path on the build machine where you unpacked the **previously deployed frontend build**. For example, if the old manifest is `/srv/releases/v1/dist/dictasset.json`, use `/srv/releases/v1/dist`. That directory should also contain the original, uncompressed JS and CSS files at their deployed paths. dictasset reads those bytes to compress the new release.
+
+On the **first release**, leave the variable unset. The config passes `previous: []`, and the build creates a manifest that lets browsers register eligible assets. Keep a copy of the output you deploy. On the **next release**, restore that copy outside the new output directory and set the variable when you run the build.
+
+```sh
+PREVIOUS_BUILD=/srv/releases/v1/dist pnpm exec vite build
+```
+
+Your bundler config chooses the variable name. The examples read `process.env.PREVIOUS_BUILD` and pass the directory to dictasset through its `previous` option. You can also pass a path directly or supply several directories in that array. The CLI accepts `--previous`, and the GitHub Action accepts a `previous` input. [Build options](building.md) · [Restoring history in GitHub Actions](action.md)
+
+Build each new release into a clean output directory so old hashed files cannot make a registration pattern ambiguous.
 
 ## Vite
 

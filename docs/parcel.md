@@ -6,7 +6,7 @@ Install the reporter alongside Parcel 2 in the project that owns the browser bui
 pnpm add -D dictasset @parcel/plugin
 ```
 
-Create a local module named `dictionary-reporter.mjs` next to your Parcel configuration. Pass the directory of a previously deployed build when one is available.
+Create a local module named `dictionary-reporter.mjs` next to your Parcel configuration. The example reads `PREVIOUS_BUILD` from the build environment. Its value is the directory containing the previous deployment's manifest and uncompressed assets. [Choosing the previous build directory](bundlers.md#what-to-set-previous_build-to)
 
 ```js
 import dictionaryReporter from 'dictasset/parcel'

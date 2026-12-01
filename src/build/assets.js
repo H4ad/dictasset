@@ -90,22 +90,35 @@ function uniqueMatch(files, pattern) {
 export async function inventory(root, files, identify, minSize, report) {
   const assets = []
   for (const path of files) {
-    if (/\.(?:dcb|dcz|br|gz)$/.test(path)) continue
+    if (/\.(?:dcb|dcz|br|gz)$/.test(path)) {
+      continue
+    }
+
     const description = await identify(path)
     if (description == null) {
       if (report && /\.(?:[cm]?js|css)$/i.test(path)) {
         report.registrationSkips.push({ path, reason: 'unrecognized-name' })
       }
+
       continue
     }
-    if (!validPath(path)) throw new Error('Unsupported asset path: ' + path)
+
+    if (!validPath(path)) {
+      throw new Error('Unsupported asset path: ' + path)
+    }
+
     const { family, match, destination } = description
-    if (typeof family !== 'string' || !family) throw new Error('Invalid family for ' + path)
+    if (typeof family !== 'string' || !family) {
+      throw new Error('Invalid family for ' + path)
+    }
+
     const registration = { match, destination }
     assertRegistration(registration, path)
+
     const fullPath = join(root, path)
     const info = await stat(fullPath)
     const asset = { path, family, sha256: await digest(fullPath), variants: [] }
+
     if (info.size < minSize) {
       report?.registrationSkips.push({ path, reason: 'too-small' })
     } else if (!uniqueMatch(files, match)) {
@@ -113,8 +126,10 @@ export async function inventory(root, files, identify, minSize, report) {
     } else {
       asset.registration = registration
     }
+
     assets.push(asset)
   }
+
   return assets
 }
 

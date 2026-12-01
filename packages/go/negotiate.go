@@ -92,6 +92,7 @@ func readable(r *http.Request, h http.Header) bool {
 func offers(asset assetEntry, req *http.Request, h http.Header) []offer {
 	p := parseOffer(req.Header.Values("Accept-Encoding"))
 	var list []offer
+
 	for _, ordinary := range asset.ordinary {
 		enc := ordinary.Encoding
 		if enc == "" {
@@ -104,6 +105,7 @@ func offers(asset assetEntry, req *http.Request, h http.Header) []offer {
 			}
 		}
 	}
+
 	hash := dictionary(req.Header.Values("Available-Dictionary"))
 	if hash != "" && readable(req, h) {
 		for _, v := range asset.Variants {
@@ -112,6 +114,7 @@ func offers(asset assetEntry, req *http.Request, h http.Header) []offer {
 			}
 		}
 	}
+
 	sort.SliceStable(list, func(i, j int) bool {
 		if list[i].quality != list[j].quality {
 			return list[i].quality > list[j].quality

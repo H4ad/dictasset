@@ -1,49 +1,241 @@
 # Bundler integrations
 
-Add dictasset to the production browser build that writes your versioned assets. Place its plugin after any plugins that modify the asset bytes. Use one integration per release. If your framework moves or rewrites the browser files after bundling, run the CLI or GitHub Action on the final client directory in the release job and omit the bundler plugin. See [Build a release](building.md) and [GitHub Action](action.md).
+Install `dictasset` in the project that builds your frontend (`pnpm add -D dictasset` for a build-only dependency). Use one plugin for the production browser build and place it after plugins that change the emitted bytes. If a framework rewrites assets after the bundler finishes, run dictasset against the finished directory in your release job. [CLI and build options](building.md) · [GitHub Action](action.md)
+
+[Vite](#vite) · [Rollup](#rollup) · [Rolldown](#rolldown) · [webpack](#webpack) · [Rspack](#rspack) · [Rsbuild](#rsbuild) · [esbuild](#esbuild) · [Bun](#bun) · [Farm](#farm) · [Parcel](#parcel) · [unplugin](#unplugin)
+
+For the first build, leave `PREVIOUS_BUILD` unset. A manifest named `dictasset.json` in the build directory lists the eligible assets. Before the next build, restore the previously deployed directory outside the current output and set `PREVIOUS_BUILD` to its absolute path. Run the same build command again. Changed assets can now have `dcb` and `dcz` variants. Build into a clean output directory so old hashed files cannot make a registration pattern ambiguous. See the [build guide](building.md) for codec prerequisites, multiple previous releases, and custom filename rules.
 
 ## Vite
 
-Install `dictasset` alongside Vite and add the plugin to the Vite configuration. This example works on the first release. On an upgrade, set `PREVIOUS_BUILD` to the restored directory for the last deployed client build.
+In your Vite config, add the plugin to the top-level `plugins` array. Vite's default hashed client filenames already match dictasset's naming rules.
 
 ```ts
 import { defineConfig } from 'vite'
 import dictionaries from 'dictasset/vite'
 
-const previousBuild = process.env.PREVIOUS_BUILD
+const previous = process.env.PREVIOUS_BUILD
 
 export default defineConfig({
-  plugins: [dictionaries({ previous: previousBuild ? [previousBuild] : [] })],
+  plugins: [dictionaries({ previous: previous ? [previous] : [] })],
 })
 ```
 
-Run your usual production build. Look for `dictasset.json` in Vite's client output. Its registration entries become available on the first release, and later releases can include variants for returning visitors. Vite's development server and SSR build do not need the manifest.
+Run `pnpm exec vite build`. The plugin runs on the client build and writes the manifest in Vite's output directory, normally `dist`. If you already use the [Vite GitHub Actions example](../README.md#build-a-vite-site-with-github-actions), the action performs this step.
 
-## Other bundlers
+## Rollup
 
-The bundler-specific imports below expose a default plugin factory. Pass the same `previous`, `identify`, encoding and savings options as the JavaScript builder. Most adapters discover the output directory from the bundler configuration. Use a stable asset name with a changing hash so the builder can pair releases. See [Build options and filename rules](building.md).
-
-| Bundler | Import | Where to register it |
-| --- | --- | --- |
-| Rollup, Rolldown | `dictasset/rollup`, `dictasset/rolldown` | Put the plugin in `plugins` and write the bundle to disk with an output directory or file. |
-| webpack, Rspack | `dictasset/webpack`, `dictasset/rspack` | Add it to the production browser compiler's `plugins` list. |
-| Rsbuild | `dictasset/rsbuild` | Add it to `plugins`. It processes each web output environment after the build succeeds. |
-| esbuild | `dictasset/esbuild` | Add it to a browser build's `plugins` with disk writes enabled. Set `outdir` or `outfile`. |
-| Bun | `dictasset/bun` | Add it to a browser-targeted `Bun.build` with `outdir` on Bun 1.3 or later. |
-| Farm | `dictasset/farm` | Add it to production browser `plugins`. Farm emits the generated manifest and variants with its other resources. |
-| Parcel 2 | `dictasset/parcel` | Register a local reporter with Parcel and install `@parcel/plugin`. See [Parcel configuration](parcel.md). |
-
-For example, in an existing webpack production config, choose a content-hashed output name and add the factory result to the plugins list.
+In `rollup.config.mjs`, give both entry and lazy-loaded chunks stable names with a changing hash.
 
 ```js
+import dictionaries from 'dictasset/rollup'
+
+const previous = process.env.PREVIOUS_BUILD
+
+export default {
+  input: 'src/main.js',
+  output: {
+    dir: 'dist',
+    format: 'es',
+    entryFileNames: '[name]-[hash:8].js',
+    chunkFileNames: '[name]-[hash:8].js',
+  },
+  plugins: [dictionaries({ previous: previous ? [previous] : [] })],
+}
+```
+
+Run `pnpm exec rollup -c rollup.config.mjs`. In a JavaScript build, call `bundle.write(output)` so Rollup writes the assets and invokes the plugin's `writeBundle` hook.
+
+## Rolldown
+
+Use the Rolldown entry in `rolldown.config.mjs`. The plugin discovers the release directory from `output.dir`, or uses the parent directory of `output.file` for a single-file bundle.
+
+```js
+import { defineConfig } from 'rolldown'
+import dictionaries from 'dictasset/rolldown'
+
+const previous = process.env.PREVIOUS_BUILD
+
+export default defineConfig({
+  input: 'src/main.js',
+  output: {
+    dir: 'dist',
+    format: 'esm',
+    entryFileNames: '[name]-[hash:8].js',
+    chunkFileNames: '[name]-[hash:8].js',
+  },
+  plugins: [dictionaries({ previous: previous ? [previous] : [] })],
+})
+```
+
+Run `pnpm exec rolldown -c rolldown.config.mjs` to build the release on disk.
+
+## webpack
+
+In `webpack.config.mjs`, register the plugin on the production web compiler. The entry and async chunks below receive a dot-separated hex content hash.
+
+```js
+import { resolve } from 'node:path'
 import dictionaries from 'dictasset/webpack'
+
+const previous = process.env.PREVIOUS_BUILD
 
 export default {
   mode: 'production',
   target: 'web',
-  output: { filename: '[name].[contenthash:8].js' },
-  plugins: [dictionaries({ previous: ['/srv/releases/v1'] })],
+  entry: { app: './src/main.js' },
+  output: {
+    path: resolve('dist'),
+    filename: '[name].[contenthash:8].js',
+    chunkFilename: '[name].[contenthash:8].js',
+    clean: true,
+  },
+  plugins: [dictionaries({ previous: previous ? [previous] : [] })],
 }
 ```
 
-Use an empty `previous` list until the first build is available. If you already select bundler factories through unplugin, `dictasset/unplugin` exports the underlying instance (for example, `plugin.rollup(options)`).
+Run `pnpm exec webpack --config webpack.config.mjs` with webpack-cli installed. In a multi-compiler project, put the plugin in the config for the browser assets.
+
+## Rspack
+
+Add the Rspack plugin to `rspack.config.mjs`. It reads the compiler's output path after Rspack emits the files.
+
+```js
+import { resolve } from 'node:path'
+import dictionaries from 'dictasset/rspack'
+
+const previous = process.env.PREVIOUS_BUILD
+
+export default {
+  mode: 'production',
+  target: 'web',
+  entry: { app: './src/main.js' },
+  output: {
+    path: resolve('dist'),
+    filename: '[name].[contenthash:8].js',
+    chunkFilename: '[name].[contenthash:8].js',
+    clean: true,
+  },
+  plugins: [dictionaries({ previous: previous ? [previous] : [] })],
+}
+```
+
+Run `pnpm exec rspack build --config rspack.config.mjs` with `@rspack/cli` installed.
+
+## Rsbuild
+
+In `rsbuild.config.ts`, use the Rsbuild plugin at the top level. The plugin visits each web environment's distribution directory after the build succeeds.
+
+```ts
+import { defineConfig } from '@rsbuild/core'
+import dictionaries from 'dictasset/rsbuild'
+
+const previous = process.env.PREVIOUS_BUILD
+
+export default defineConfig({
+  source: { entry: { app: './src/main.js' } },
+  output: {
+    target: 'web',
+    distPath: { root: 'dist' },
+    filename: { js: '[name].[contenthash:8].js' },
+  },
+  plugins: [dictionaries({ previous: previous ? [previous] : [] })],
+})
+```
+
+Run `pnpm exec rsbuild build`. Restore history for the same web environment you plan to deploy.
+
+## esbuild
+
+Use esbuild's JavaScript API so it can load the plugin. Set the output directory and enable disk writes in your build script, here named `build.mjs`.
+
+```js
+import { build } from 'esbuild'
+import dictionaries from 'dictasset/esbuild'
+
+const previous = process.env.PREVIOUS_BUILD
+
+await build({
+  entryPoints: ['src/main.js'],
+  bundle: true,
+  platform: 'browser',
+  format: 'esm',
+  splitting: true,
+  outdir: 'dist',
+  entryNames: '[name]-[hash]',
+  chunkNames: '[name]-[hash]',
+  write: true,
+  plugins: [dictionaries({ previous: previous ? [previous] : [] })],
+})
+```
+
+Run `node build.mjs`. The plugin writes the manifest after a successful build. A single-file build can use `outfile` with a versioned filename in place of `outdir`.
+
+## Bun
+
+Use the plugin with the `Bun.build` API in Bun 1.3 or later. Save this browser build as `build.mjs`.
+
+```js
+import dictionaries from 'dictasset/bun'
+
+const previous = process.env.PREVIOUS_BUILD
+
+const result = await Bun.build({
+  entrypoints: ['./src/main.js'],
+  target: 'browser',
+  outdir: './dist',
+  naming: '[name]-[hash].[ext]',
+  plugins: [dictionaries({ previous: previous ? [previous] : [] })],
+})
+if (!result.success) throw new AggregateError(result.logs, 'Browser build failed')
+```
+
+Run `bun run build.mjs`. Deploy the whole output directory, including the files dictasset writes when Bun finishes.
+
+## Farm
+
+Farm's adapter adds the manifest and variants to its final resource map. This release script uses a content hash in the entry filename and disables the persistent compilation cache so the release processes the current resources and history.
+
+```js
+import { build } from '@farmfe/core'
+import dictionaries from 'dictasset/farm'
+
+const previous = process.env.PREVIOUS_BUILD
+
+await build({
+  compilation: {
+    input: { app: './src/main.js' },
+    output: {
+      path: 'dist',
+      targetEnv: 'browser-esnext',
+      entryFilename: '[entryName].[hash].js',
+    },
+    persistentCache: false,
+  },
+  plugins: [dictionaries({ previous: previous ? [previous] : [] })],
+})
+```
+
+Save as `build.mjs` and run `node build.mjs`. Package the resources Farm writes to `dist`.
+
+## Parcel
+
+Parcel loads dictasset as a local reporter module. Add the module to the `reporters` list in your Parcel config, then run your usual production build. The [Parcel setup](parcel.md) includes the reporter, its configuration, and the first-build and upgrade commands.
+
+## unplugin
+
+If your build tooling already selects plugins through unplugin, the default export from `dictasset/unplugin` exposes the underlying factories. For example, this Rollup config uses its `rollup` factory directly.
+
+```js
+import dictionaries from 'dictasset/unplugin'
+
+const previous = process.env.PREVIOUS_BUILD
+
+export default {
+  input: 'src/main.js',
+  output: { dir: 'dist', format: 'es', entryFileNames: '[name]-[hash:8].js' },
+  plugins: [dictionaries.rollup({ previous: previous ? [previous] : [] })],
+}
+```
+
+Save as `rollup.config.mjs` and run `pnpm exec rollup -c rollup.config.mjs`. The options and output match the bundler-specific import.

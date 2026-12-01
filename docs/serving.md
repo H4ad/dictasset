@@ -1,10 +1,39 @@
 # Serve a release
 
-Point the HTTP adapter at the build directory containing `dictasset.json`. Keep the original assets, their ordinary compressed siblings, and the generated dictionary variants together. Deploy each release atomically and create a new handler when switching releases. The handler indexes files at startup and serves them without running an encoder.
+Point the server at the finished build directory containing `dictasset.json`. Deploy the original assets, their ordinary compressed siblings and their dictionary variants together. The handler indexes that directory at startup. Keep it intact while requests are running and open a new handler when switching releases. Serving needs no encoder.
 
-## Express
+[Node HTTP](#node-http) · [Express and Connect](#express-and-connect) · [Fastify](#fastify) · [Koa](#koa) · [Hono](#hono) · [H3 v1](#h3-v1) · [H3 v2](#h3-v2) · [Hapi](#hapi) · [NestJS](#nestjs) · [Elysia](#elysia) · [Fetch](#fetch) · [Go](#go)
 
-In an Express app using ES modules, register dictasset before the static file handler. This example serves a build under `/ui/` and assumes the current working directory contains `dist`.
+## Choose the public mount
+
+The examples use a directory named `dist` in the server's working directory. Its `assets/editor-12345678.js` is publicly reachable at `/ui/assets/editor-12345678.js`. All JavaScript adapters take the same options.
+
+| Option | What to pass |
+| --- | --- |
+| `root` | The path to the build directory on the server, including when using a Fetch-based framework. |
+| `publicBase` | The browser-visible URL prefix of that directory, here `/ui/`. It defaults to `/`. The browser's dictionary registration uses this prefix. |
+| `requestBase` | The prefix the handler receives. It defaults to `publicBase`. If a reverse proxy forwards the example asset as `/assets/editor-12345678.js`, use `requestBase: '/'` and keep `publicBase: '/ui/'`. |
+| `headers` | Response headers to apply to managed assets, such as cache policy. Use immutable caching only for versioned URLs. |
+
+Keep your existing handler for public files outside the manifest, such as HTML and icons. Put access controls and CORS policy where they apply to the negotiated responses as well. Keep user-specific responses outside the manifest.
+
+## Node HTTP
+
+For a standalone asset server, use the handler directly as the request listener. It serves GET and HEAD for manifest assets and returns 404 for misses.
+
+```js
+import { createServer } from 'node:http'
+import { createNodeHandler } from 'dictasset/node'
+
+const serve = await createNodeHandler({ root: 'dist', publicBase: '/ui/' })
+createServer(serve).listen(3000)
+```
+
+In a server with an existing request listener, pass a third argument to `serve(req, res, next)`. It calls `next()` on a miss and `next(error)` on a handling error.
+
+## Express and Connect
+
+Register dictasset before the static middleware. A request for a registered script goes through negotiation, while an unlisted HTML file continues to the static mount. The cache policy below applies to the versioned manifest assets.
 
 ```js
 import express from 'express'
@@ -21,13 +50,197 @@ app.use('/ui', express.static(root))
 app.listen(3000)
 ```
 
-Use the immutable cache policy only when every manifest asset has a versioned URL. Express serves unlisted files through `express.static` with its own cache settings. Put access controls and CORS middleware before dictasset so they also apply to responses it serves. Keep user-specific responses outside the manifest.
+Connect uses the same middleware. In a Connect app with `serve-static`, pass the public mount to the static fallback.
 
-## Public and upstream paths
+```js
+import connect from 'connect'
+import serveStatic from 'serve-static'
+import { expressMiddleware } from 'dictasset/express'
 
-`publicBase` is the browser-visible URL prefix for the build root. It defaults to `/`. For an asset stored under `assets` in that root, the Express example serves a URL such as `/ui/assets/editor-12345678.js`. The browser sees `/ui/assets/editor-*.js` in the registration header.
+const app = connect()
+app.use(await expressMiddleware({ root: 'dist', publicBase: '/ui/' }))
+app.use('/ui', serveStatic('dist'))
+app.listen(3000)
+```
 
-By default, dictasset matches incoming requests against `publicBase`. If a reverse proxy forwards the same request as `/assets/editor-12345678.js`, set `requestBase: '/'` and keep `publicBase: '/ui/'`. Mount the fallback static handler at the path the application receives.
+## Fastify
+
+Register the plugin in the same scope as your public files. It uses the `onSend` hook, so an asset listed in the manifest can be served even without a route for that filename. The host keeps control of non-asset routes and explicit errors such as a 403.
+
+```js
+import Fastify from 'fastify'
+import { fastifyPlugin } from 'dictasset/fastify'
+
+const app = Fastify()
+await app.register(fastifyPlugin, { root: 'dist', publicBase: '/ui/' })
+app.get('/health', async () => ({ status: 'ok' }))
+await app.listen({ port: 3000 })
+```
+
+## Koa
+
+Add the middleware before middleware that handles other public files or application routes. It calls `next()` for unlisted paths.
+
+```js
+import Koa from 'koa'
+import { koaMiddleware } from 'dictasset/koa'
+
+const app = new Koa()
+app.use(await koaMiddleware({ root: 'dist', publicBase: '/ui/' }))
+app.use(ctx => {
+  if (ctx.path === '/health') ctx.body = 'ok'
+})
+app.listen(3000)
+```
+
+## Hono
+
+Mount the middleware on the public prefix and use Hono's usual routes after it. Run the app on a host with filesystem access to the release.
+
+```js
+import { Hono } from 'hono'
+import { honoMiddleware } from 'dictasset/hono'
+
+const app = new Hono()
+app.use('/ui/*', await honoMiddleware({ root: 'dist', publicBase: '/ui/' }))
+app.get('/health', ctx => ctx.text('ok'))
+
+export default app
+```
+
+## H3 v1
+
+Use the Node event-handler entry with `createApp`. A managed asset writes its response to the Node stream. Other requests can continue to later handlers.
+
+```js
+import { createServer } from 'node:http'
+import { createApp, eventHandler, toNodeListener } from 'h3'
+import { h3Middleware } from 'dictasset/h3'
+
+const app = createApp()
+app.use(eventHandler(await h3Middleware({ root: 'dist', publicBase: '/ui/' })))
+app.use('/health', eventHandler(() => 'ok'))
+createServer(toNodeListener(app)).listen(3000)
+```
+
+## H3 v2
+
+With version 2 of the `h3` package, use the Fetch-based entry. The middleware returns a response for a managed asset and calls H3's `next()` on a miss. The resulting app exposes `app.fetch(request)`.
+
+```js
+import { H3 } from 'h3'
+import { h3Middleware } from 'dictasset/h3-v2'
+
+const app = new H3()
+app.use(await h3Middleware({ root: 'dist', publicBase: '/ui/' }))
+app.get('/health', () => 'ok')
+
+export default app
+```
+
+## Hapi
+
+Register the plugin on the server. Its `onPreResponse` extension can serve a manifest asset when Hapi has no matching route. Unlisted routes keep their original responses, and a route that explicitly denies access keeps its error status.
+
+```js
+import Hapi from '@hapi/hapi'
+import { hapiPlugin } from 'dictasset/hapi'
+
+const server = Hapi.server({ port: 3000 })
+await server.register({
+  plugin: hapiPlugin,
+  options: { root: 'dist', publicBase: '/ui/' },
+})
+server.route({ method: 'GET', path: '/health', handler: () => 'ok' })
+await server.start()
+```
+
+## NestJS
+
+Install the adapter during bootstrap, before `app.init()` or `app.listen()`. In an existing Nest app using the default Express platform, put this call before adding a static fallback.
+
+```ts
+import { NestFactory } from '@nestjs/core'
+import { installNestAssets } from 'dictasset/nest'
+import { AppModule } from './app.module'
+
+const app = await NestFactory.create(AppModule)
+await installNestAssets(app, { root: 'dist', publicBase: '/ui/' })
+await app.listen(3000)
+```
+
+For a Nest app using Fastify, keep the same installation call and provide your Fastify adapter when creating the application. dictasset registers its Fastify plugin on the underlying instance.
+
+```ts
+import { NestFactory } from '@nestjs/core'
+import { FastifyAdapter } from '@nestjs/platform-fastify'
+import { installNestAssets } from 'dictasset/nest'
+import { AppModule } from './app.module'
+
+const app = await NestFactory.create(AppModule, new FastifyAdapter())
+await installNestAssets(app, { root: 'dist', publicBase: '/ui/' })
+await app.listen(3000)
+```
+
+## Elysia
+
+Register GET and HEAD on a dedicated public asset route. This handler returns 404 for unknown files on that route. If the rest of your site also lives under `/ui/`, narrow the wildcard to `/ui/assets/*` while keeping `publicBase` at the URL of the build root.
+
+```js
+import { Elysia } from 'elysia'
+import { elysiaHandler } from 'dictasset/elysia'
+
+const serve = await elysiaHandler({ root: 'dist', publicBase: '/ui/' })
+const app = new Elysia()
+  .get('/health', () => 'ok')
+  .get('/ui/*', serve)
+  .head('/ui/*', serve)
+
+export default app
+```
+
+## Fetch
+
+Use the Fetch adapter in a server that accepts a `Request` and can read a Node-compatible filesystem. Create the handler once. It returns a `Response` for managed requests or `undefined` when your app should continue routing.
+
+```js
+import { createFetchHandler } from 'dictasset/fetch'
+
+const serve = await createFetchHandler({ root: 'dist', publicBase: '/ui/' })
+
+export async function handleRequest(request) {
+  const asset = await serve(request)
+  if (asset) return asset
+
+  if (new URL(request.url).pathname === '/health') return new Response('ok')
+  return new Response(null, { status: 404 })
+}
+```
+
+## Go
+
+Open the same release with the Go module and wrap your existing static handler. This function mounts a build under `/ui/`. A caller can pass the result to `http.ListenAndServe`.
+
+```go
+import (
+    "net/http"
+    "os"
+
+    "github.com/H4ad/dictasset/packages/go"
+)
+
+func frontend(directory string) (http.Handler, error) {
+    files := os.DirFS(directory)
+    assets, err := dictasset.Open(files, dictasset.Options{PublicBase: "/ui"})
+    if err != nil {
+        return nil, err
+    }
+    fallback := http.StripPrefix("/ui", http.FileServerFS(files))
+    return assets.Handler(fallback), nil
+}
+```
+
+For a stripped proxy prefix or an embedded build, see the [Go middleware guide](../packages/go/README.md).
 
 ## Negotiation and caching
 
@@ -35,23 +248,4 @@ On a first visit, a browser can receive the original asset or an ordinary Brotli
 
 Serve over HTTPS and keep the old and new asset URLs on the same origin. If the page uses a separate asset origin, configure CORS on both asset responses and load them in CORS mode.
 
-Configure the CDN to forward the request headers used for negotiation, including `Accept-Encoding` and `Available-Dictionary`. Honor every field in the response's `Vary`, including `Origin`, `Sec-Fetch-Mode`, and `Sec-Fetch-Site` when present. Preserve the selected bytes, `Content-Encoding`, and `Use-As-Dictionary` through the cache. A cached dictionary variant is usable only by clients with the matching dictionary.
-
-## Other adapters
-
-All JavaScript adapters use the same `root`, `publicBase`, `requestBase`, and `headers` options. Import the named function or plugin from the entry in the first column.
-
-| Package entry | How to install the handler |
-| --- | --- |
-| `dictasset/node` | Create `const serve = await createNodeHandler(options)`. Call `serve(req, res, next)` with a fallback, or omit `next` for a 404 on misses. |
-| `dictasset/express` | Register `app.use(await expressMiddleware(options))` in Express or Connect. |
-| `dictasset/fastify` | Call `await app.register(fastifyPlugin, options)` in the static routes' scope. |
-| `dictasset/koa` | Register `app.use(await koaMiddleware(options))`. |
-| `dictasset/hono` | Register `app.use('*', await honoMiddleware(options))`. |
-| `dictasset/h3`, `dictasset/h3-v2` | Use the entry for H3 v1 or v2 respectively and register `app.use(await h3Middleware(options))`. |
-| `dictasset/hapi` | Register `await server.register({ plugin: hapiPlugin, options })`. |
-| `dictasset/nest` | Call `await installNestAssets(app, options)` before `app.init()` or `app.listen()`. Supports Express and Fastify. |
-| `dictasset/elysia` | Create `const serve = await elysiaHandler(options)`. Register `app.get('/ui/*', serve).head('/ui/*', serve)` for a dedicated asset route. Misses on that route return 404. |
-| `dictasset/fetch` | Create `const serve = await createFetchHandler(options)`. Call `await serve(request)` and delegate to your fallback when it returns `undefined`. Requires a Node-compatible filesystem. |
-
-For Go, open the same release from a directory or an embedded `fs.FS` and wrap your existing static handler with `assets.Handler(next)`. [Go middleware and mount examples](../packages/go/README.md)
+Configure the CDN to forward the request headers used for negotiation, including `Accept-Encoding` and `Available-Dictionary`. Honor every field in the response's `Vary`, including `Origin`, `Sec-Fetch-Mode`, and `Sec-Fetch-Site` when present. Preserve the selected bytes, `Content-Encoding`, and `Use-As-Dictionary` through the cache. To check a deployed asset pair, follow the [release verification guide](verification.md).

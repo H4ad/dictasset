@@ -1,0 +1,69 @@
+# dictasset
+
+dictasset implements Compression Dictionary Transport for versioned JavaScript and CSS. Run its CLI after your frontend build. It uses assets from your last deployment as compression dictionaries for the new release, so a returning browser can download a smaller update. [RFC 9842](https://www.rfc-editor.org/rfc/rfc9842.html)
+
+## Add one step after your build
+
+Start in a frontend project whose production build writes hashed assets to `dist`. The CLI needs Node 22.14 or later. For upgrades with both default encodings, install the Brotli CLI (1.1+ with dictionary support) and Zstandard CLI (1.5+) on the build machine. [Build requirements](docs/building.md)
+
+```sh
+pnpm add dictasset
+pnpm run build
+pnpm exec dictasset build ./dist
+```
+
+The first run writes a manifest. Deploy the whole output using a dictasset HTTP adapter so browsers can register eligible scripts and styles as dictionaries. Keep a snapshot of the exact build you deployed.
+
+```sh
+mkdir -p releases
+cp -R dist releases/v1
+```
+
+On the next release, run your build as usual and point dictasset at that snapshot. Request the optional report to see how many bytes each variant saves.
+
+```sh
+pnpm run build
+mkdir -p reports
+pnpm exec dictasset build ./dist --previous ./releases/v1 \
+  --report ./reports/upgrade.json
+```
+
+## Read the result
+
+In this example, a catalog script contains 2,048 item labels. The second release changes one string from “Search” to “Search catalog”. The frontend build emits the script and its gzip copy. dictasset adds the manifest and two variants. Here `<v1-sha256>` stands for the digest of the original v1 script.
+
+```text
+dist/
+├── dictasset.json
+└── assets/
+    ├── catalog-711fc750.js
+    ├── catalog-711fc750.js.gz
+    ├── catalog-711fc750.js.<v1-sha256>.dcb
+    └── catalog-711fc750.js.<v1-sha256>.dcz
+```
+
+The build report gives these sizes for the updated script, including dictionary framing.
+
+| Response body | Bytes | Bytes saved vs. gzip |
+| --- | ---: | ---: |
+| Ordinary gzip | 4,574 | 0 |
+| Dictionary Brotli (`dcb`) | 58 | 4,516 |
+| Dictionary Zstandard (`dcz`) | 74 | 4,500 |
+
+To read the same figures from your report, print the encoding, ordinary baseline, encoded size and bytes saved for each variant the CLI wrote.
+
+```sh
+jq -r '.variants[] | select(.status == "written") |
+  [.encoding, .baselineBytes, .wireBytes, .savingsBytes] | @tsv' reports/upgrade.json
+```
+
+Deploy the updated directory and open it with the JavaScript adapter or Go middleware for your server. Both visitors request the same v2 script URL over HTTPS. A browser that offers the matching v1 dictionary can receive one of the smaller bodies. A fresh browser that accepts gzip can receive the gzip copy. [JavaScript adapters and CDN setup](docs/serving.md) · [Go middleware](packages/go/README.md)
+
+## Guides
+
+- [Build options and filename matching](docs/building.md)
+- [Vite and other bundler plugins](docs/bundlers.md)
+- [Restore previous builds in GitHub Actions](docs/action.md)
+- [Follow an upgrade in the browser](docs/how-it-works.md)
+- [Verify a deployed release](docs/verification.md)
+- [Develop and test dictasset](docs/development.md) · [Agent skill](skills/dictasset/SKILL.md)

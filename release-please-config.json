@@ -1,0 +1,18 @@
+{
+  "$schema": "https://raw.githubusercontent.com/googleapis/release-please/main/schemas/config.json",
+  "draft-pull-request": true,
+  "initial-version": "0.1.0",
+  "packages": {
+    ".": {
+      "release-type": "node",
+      "package-name": "",
+      "include-component-in-tag": false,
+      "exclude-paths": ["packages/go"]
+    },
+    "packages/go": {
+      "release-type": "go",
+      "component": "packages/go",
+      "tag-separator": "/"
+    }
+  }
+}

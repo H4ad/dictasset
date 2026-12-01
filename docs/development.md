@@ -21,6 +21,14 @@ pnpm check
 
 Install the test browser once with `pnpm exec playwright install chromium`. To use a local Chromium installation, set `CHROMIUM_EXECUTABLE` to its executable path before running `pnpm test:browser`.
 
-## Package a release
+## Publish a release
 
-`pnpm build` type-checks the project and writes an npm tarball under `artifacts` for inspection. Publishing is manual. Go module releases use tags such as `packages/go/v0.1.0`. Consumers of the GitHub Action can pin a reviewed commit. [Release action examples](action.md)
+Release Please uses Conventional Commits such as `feat:` and `fix:` on `master` to maintain a draft release PR. Review the proposed versions and changelogs, mark the PR ready, and merge it when you want to release. A root release creates a GitHub Release tagged `vX.Y.Z` and publishes that version of `dictasset` to npm. The Go module has independent tags such as `packages/go/v0.1.0`. GitHub Action consumers can pin the commit behind a root release tag. [Release action examples](action.md)
+
+### Set up the first release
+
+1. In the repository’s GitHub Actions settings, enable “Allow GitHub Actions to create and approve pull requests.” [Release Please workflow permissions](https://github.com/googleapis/release-please-action#workflow-permissions)
+2. If `dictasset` is new on npm, sign in with a maintainer account that has 2FA enabled. With npm 11.15 or later, run `npm stage publish` from the package root to create the public `0.0.0-stage` placeholder. Find the stage ID with `npm stage list dictasset` and reject it with `npm stage reject <stage-id>` to free the version for the workflow. [npm staged publishing](https://docs.npmjs.com/staged-publishing/)
+3. In the npm package’s trusted publisher settings, select GitHub Actions, enter owner `H4ad`, repository `dictasset`, workflow filename `release.yml`, and allow direct publishing. Leave the environment empty. Merge the release PR within two days of configuring the publisher so npm can validate it. npm generates provenance when the source repository is public. [npm trusted publishing](https://docs.npmjs.com/trusted-publishers/)
+
+Run `pnpm build` to type-check and inspect the tarball locally, or `pnpm test:package` to install and exercise it. If publishing fails after GitHub creates the release, fix the cause and choose **Re-run failed jobs** on that release workflow run.

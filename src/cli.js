@@ -3,7 +3,7 @@ import { parseArgs } from 'node:util'
 import { reportWriter } from './build/write-report.js'
 import { buildDictionaries } from './build/index.js'
 
-const usage = `Usage: dictasset build --out <directory> [--previous <directory>]...
+const usage = `Usage: dictasset build <directory> [--previous <directory>]...
        [--min-size <bytes>] [--min-savings <fraction>]
        [--encodings dcz,dcb] [--concurrency <count>] [--report <file>]`
 
@@ -11,17 +11,18 @@ const help = `${usage}
 
 Run your frontend build first. Example files under the project root:
 
-  dist/                         --out: current frontend output
+  dist/                         current frontend output
     assets/editor-b2c3d4e5.js   original, uncompressed asset
   releases/v1/                  --previous: saved copy of a deployed build
     dictasset.json              manifest from that build
     assets/editor-a1b2c3d4.js   original bytes served by that release
   reports/                      existing directory for the optional report
 
-First release:  dictasset build --out dist
-Later release:  dictasset build --out dist --previous releases/v1 --report reports/dictasset-build.json
+First release:  dictasset build ./dist
+Later release:  dictasset build ./dist --previous releases/v1 --report reports/dictasset-build.json
 
-The builder scans --out recursively and writes dictasset.json in that directory.
+The builder scans <directory> recursively and writes dictasset.json there.
+You can also specify the build directory with --out <directory>.
 Retained variants sit beside the current asset as <asset>.<old-sha256>.dcb or
 <asset>.<old-sha256>.dcz. The optional report goes outside both release trees.`
 
@@ -35,8 +36,9 @@ async function main([command, ...args]) {
     return
   }
   if (command !== 'build') throw new Error(usage)
-  const { values } = parseArgs({
+  const { values, positionals } = parseArgs({
     args,
+    allowPositionals: true,
     options: {
       out: { type: 'string' },
       previous: { type: 'string', multiple: true },
@@ -47,13 +49,17 @@ async function main([command, ...args]) {
       report: { type: 'string' },
     },
   })
-  if (!values.out) throw new Error(usage)
+  if (positionals.length > 1 || (positionals.length && values.out !== undefined)) {
+    throw new Error('Specify one build directory, either as an argument or with --out.\n' + usage)
+  }
+  const outDir = positionals[0] ?? values.out
+  if (!outDir) throw new Error(usage)
   const optionalNumber = value => (value === undefined ? undefined : Number(value))
   const manifest = await buildDictionaries({
-    outDir: values.out,
+    outDir,
     previous: values.previous,
     onReport: values.report
-      ? await reportWriter(values.report, [values.out, ...(values.previous ?? [])])
+      ? await reportWriter(values.report, [outDir, ...(values.previous ?? [])])
       : undefined,
     minSize: optionalNumber(values['min-size']),
     minSavings: optionalNumber(values['min-savings']),

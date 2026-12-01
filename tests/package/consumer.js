@@ -31,7 +31,7 @@ try {
   }
   await mkdir(join(dir, 'dist'))
   await writeFile(join(dir, 'dist/app-12345678.js'), 'console.log(42)')
-  execFileSync('pnpm', ['exec', 'dictasset', 'build', '--out', 'dist', '--min-size', '1'], {
+  execFileSync('pnpm', ['exec', 'dictasset', 'build', './dist', '--min-size', '1'], {
     cwd: dir,
     stdio: 'inherit',
   })

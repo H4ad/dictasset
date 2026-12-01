@@ -55,7 +55,7 @@ Deploy the whole `web-dist` artifact together. Put a dictasset HTTP adapter in f
 
 ## Guides
 
-- [Build a release](docs/building.md) with the CLI or JavaScript API. Configure asset names, release history, and savings thresholds.
+- [Build a release](docs/building.md) with `pnpm exec dictasset build ./dist` or the JavaScript API.
 - [Use a bundler plugin](docs/bundlers.md) to generate variants during the production build. The examples use [`PREVIOUS_BUILD`](docs/bundlers.md#what-to-set-previous_build-to) for the directory containing the previous deployment’s assets.
 - Serve the build with a [JavaScript HTTP adapter](docs/serving.md) or [Go middleware](packages/go/README.md).
 - [Configure the release action](docs/action.md) with history from GitHub Releases, the Actions cache, or container images.

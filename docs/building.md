@@ -1,6 +1,6 @@
 # Build a release
 
-Run the commands below from your frontend project's root. Your frontend build creates `dist/`. The `--out` flag tells dictasset which **existing directory** to scan and where to write its manifest and compressed variants. You can use any directory name.
+Run the commands below from your frontend project's root. After your frontend build creates `dist/`, run `dictasset build ./dist`. The directory you pass is where dictasset reads the finished assets and writes its manifest and compressed variants.
 
 Use Node 22.14 or later. To build upgrades with the default encodings, install the `brotli` CLI (1.1+ with dictionary support) for `dcb` and the `zstd` CLI (1.5+) for `dcz`. A first build with empty history needs neither encoder.
 
@@ -28,7 +28,7 @@ The input is the finished, uncompressed JavaScript or CSS, with its deployed fil
 If you also ship ordinary `.gz` or `.br` files, generate them first and keep them beside the original. Other public files such as `index.html` can stay in the same tree.
 
 ```sh
-pnpm exec dictasset build --out ./dist
+pnpm exec dictasset build ./dist
 ```
 
 This adds `dist/dictasset.json`. A script such as `editor-a1b2c3d4.js` can register as a dictionary if it is at least 8192 bytes and its filename pattern matches just that file. Its variant list is empty on the first build.
@@ -63,7 +63,7 @@ Point `--previous` at the directory that contains the old manifest and original 
 
 ```sh
 mkdir -p reports
-pnpm exec dictasset build --out ./dist --previous ./releases/v1 \
+pnpm exec dictasset build ./dist --previous ./releases/v1 \
   --report ./reports/dictasset-build.json
 ```
 
@@ -89,9 +89,9 @@ The builder reads history in place. Keep each snapshot outside the current build
 
 ## CLI and JavaScript options
 
-| CLI flag | JavaScript option | Default | Effect |
+| CLI argument | JavaScript option | Default | Effect |
 | --- | --- | --- | --- |
-| `--out` | `outDir` | Required | Existing frontend build directory. The builder reads the finished assets and writes its manifest and variants here. |
+| `<directory>` or `--out <directory>` | `outDir` | Required | Existing frontend build directory. Supply it once. |
 | `--previous` | `previous` | Empty list | One prior release directory per flag, or an array in JavaScript. |
 | `--encodings` | `encodings` | Both codecs | Comma-separated list such as `dcz,dcb`, or an array in JavaScript. |
 | `--min-size` | `minSize` | `8192` | Minimum uncompressed bytes to advertise an asset as a future dictionary. A smaller current asset can still receive a variant. |

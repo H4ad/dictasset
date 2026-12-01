@@ -205,7 +205,7 @@ test('reports skip reasons, ordinary wire comparisons and total artifact bytes',
   assert.deepEqual(await buildDictionaries(opts), manifest)
 })
 
-test('CLI writes opt-in diagnostics as JSON', async t => {
+test('CLI writes opt-in diagnostics for a positional build directory', async t => {
   const outDir = await release(t)
   const reportDir = await release(t)
   const reportFile = join(reportDir, 'report.json')
@@ -213,7 +213,6 @@ test('CLI writes opt-in diagnostics as JSON', async t => {
   await promisify(execFile)(process.execPath, [
     fileURLToPath(new URL('../src/cli.js', import.meta.url)),
     'build',
-    '--out',
     outDir,
     '--report',
     reportFile,
@@ -221,4 +220,17 @@ test('CLI writes opt-in diagnostics as JSON', async t => {
   const report = JSON.parse(await readFile(reportFile))
   assert.equal(report.registrationSkips[0].reason, 'too-small')
   assert.equal(report.variantBytes, 0)
+})
+
+test('CLI requires exactly one build directory', async t => {
+  const first = await release(t)
+  const second = await release(t)
+  const cli = fileURLToPath(new URL('../src/cli.js', import.meta.url))
+  const run = promisify(execFile)
+  for (const args of [[], [first, second], [first, '--out', second]]) {
+    await assert.rejects(run(process.execPath, [cli, 'build', ...args]), { code: 1 })
+  }
+  for (const dir of [first, second]) {
+    await assert.rejects(readFile(join(dir, 'dictasset.json')), { code: 'ENOENT' })
+  }
 })

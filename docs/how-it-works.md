@@ -53,14 +53,19 @@ For a small example, the repository's Chromium test changes only a version strin
 
 ## When a visitor skips a release
 
-Suppose a visitor loaded the editor in v1, missed v2, and returns for v3. Their browser requests the **v3 script** and offers the digest of the **v1 script** it still has. The browser can go straight from v1 to v3 in that request. It never needs to fetch v2.
+Suppose a visitor loaded the editor in v1, missed v2, and returns for v3. The browser requests the v3 script directly and offers the digest of its saved v1 script. If the server only has a variant for a different digest, the visitor downloads the whole v3 script with ordinary compression. The v1 dictionary saves **0 additional bytes** on that request. The browser skips v2 entirely.
 
-This command builds v3 with both deployed snapshots so visitors can return from either release.
+In this example, all three releases shared a 32 KiB payload. Only the script's version string changed. We measured the v3 response body for a client that accepted both dictionary Brotli and gzip.
+
+| What the server can serve | What the visitor downloads | Bytes saved versus ordinary gzip |
+| --- | ---: | ---: |
+| A variant for v2 only | 19,168 bytes (full v3 script, gzip) | 0 |
+| A matching variant for the visitor's v1 dictionary | 54 bytes (v3 script encoded with `dcb`) | 19,114 |
+
+The exact saving depends on how much of the old script the new one can reuse. Either response can advertise v3 as a dictionary for the visitor's next upgrade.
+
+If you want to cover visitors returning from either v1 or v2, you can pass both saved builds when building v3.
 
 ```sh
 pnpm exec dictasset build ./dist --previous ./releases/v1 --previous ./releases/v2
 ```
-
-The builder tries each eligible dictionary separately. If it keeps a v3 variant encoded against v1 and the browser accepts that encoding, the server can send it. The browser decodes v3 using its saved v1 bytes.
-
-If the only variant uses v2's digest and the browser offers a different v1 digest, the server falls back to an ordinary v3 response, such as gzip. Either way, if v3 advertises the script with `Use-As-Dictionary`, the browser can retain the decoded v3 bytes for its next visit.

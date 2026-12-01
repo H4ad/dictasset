@@ -75,7 +75,7 @@ await buildDictionaries({
 
 The callback replaces the default rule. A match is relative to the deployment mount, has exactly one wildcard, and must match the file itself. Use literal URL-safe names and a stable prefix or suffix. Hash-only filenames sharing a directory often have no selective pattern. Ambiguous patterns and files under `minSize` (default 8192 bytes) are skipped for registration. A small current file can still receive a delta made with a larger old dictionary.
 
-The default encodings are `dcb` and `dcz`. `minSavings` defaults to 0.1 relative to the smallest available ordinary representation, using compressed siblings or an in-memory gzip estimate. `concurrency` limits parallel assets. Every retained delta is decoded against the historical bytes and compared with its target. For diagnostics, pass `--report build-report.json` to the CLI or supply `onReport` in JavaScript.
+The default encodings are `dcb` and `dcz`. `minSavings` defaults to 0.1 relative to the smallest available ordinary representation, using compressed siblings or an in-memory gzip estimate. `concurrency` limits parallel assets. Every retained delta is decoded against the historical bytes and compared with its target. To see why the build skipped an asset or rejected a variant, pass `--report /tmp/build-report.json` to the CLI or supply `onReport` in JavaScript.
 
 ## Serve the output
 
@@ -111,6 +111,21 @@ Use immutable caching only for versioned URLs. Middleware selects the representa
 | `dictasset/fetch` | `const serve = await createFetchHandler(options)`; `await serve(request)` returns a Response or undefined for fallthrough |
 
 The Go module uses the same manifest and has no third-party dependencies. Wrap the existing static handler with `assets.Handler(next)`. It accepts a directory or embedded `fs.FS`. [Go usage](packages/go/README.md)
+
+## Inspect a variant or check a deployment
+
+Pick a retained variant in `dictasset.json`. Set `VARIANT` to its file in the current release, `PREVIOUS_ASSET` to the original file whose SHA-256 matches its `dictionary` field, and `CURRENT_ASSET` to the current uncompressed asset. Use `compdict inspect` to decode the variant and check that it reproduces the current file. [compdict CLI reference](https://github.com/pmeenan/compdict/blob/main/docs/cli.md)
+
+```sh
+npx compdict@0.1.1 inspect "$VARIANT" --dictionary "$PREVIOUS_ASSET" --expect "$CURRENT_ASSET"
+```
+
+To check negotiation through your CDN, use the public URLs of the current and previous assets. Select the encoding of the retained variant (`dcb` in this example, or `dcz` for Zstandard).
+
+```sh
+npx compdict@0.1.1 validate "$CURRENT_URL" --dictionary "$PREVIOUS_URL" \
+  --encoding dcb --expect "$CURRENT_ASSET"
+```
 
 ## Release automation and verification
 

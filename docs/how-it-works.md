@@ -41,7 +41,7 @@ The builder takes the finished new assets and the deployed release directories y
 
 For each eligible pair, the builder tries the configured encodings, dictionary Brotli (`dcb`) and dictionary Zstandard (`dcz`) by default. It compares the encoded size, including framing, with the smallest ordinary representation. It considers the original and any gzip or Brotli siblings, estimating gzip size when neither exists. By default a variant must save at least 10%. Before writing it, the builder decodes it with the old bytes and compares the result with the new file byte for byte.
 
-Each retained variant is a file beside the new asset. Its manifest entry records the dictionary digest, encoding, path and size. Keeping several deployed builds as history can cover visitors who skipped a release, at the cost of storing more variants. [Build options and reports](building.md)
+Each retained variant is a file beside the new asset. Its manifest entry records the dictionary digest, encoding, path and size. [Build options and reports](building.md)
 
 ## Returning visit
 
@@ -50,3 +50,17 @@ The browser requests the new script at its regular URL. If it retained the old d
 A visitor with an empty cache, an unsupported browser, or an older dictionary the build didn't use can receive the ordinary Brotli, gzip or uncompressed asset that the request permits. Both visitors use the same URL. A CDN must forward the negotiation headers and honor the response's `Vary` fields so each visitor gets bytes they can decode. [Server and CDN setup](serving.md) · [Check a deployed release](verification.md)
 
 For a small example, the repository's Chromium test changes only a version string in a script with a shared 32 KiB payload. In one run, a fresh browser received 19,173 bytes of gzip. Returning browsers received 57 bytes with `dcb` or 74 with `dcz` and executed the same updated script. Your build report shows the savings for your own assets. [Run the browser test](development.md)
+
+## When a visitor skips a release
+
+Suppose a visitor loaded the editor in v1, missed v2, and returns for v3. Their browser requests the **v3 script** and offers the digest of the **v1 script** it still has. The browser can go straight from v1 to v3 in that request. It never needs to fetch v2.
+
+This command builds v3 with both deployed snapshots so visitors can return from either release.
+
+```sh
+pnpm exec dictasset build ./dist --previous ./releases/v1 --previous ./releases/v2
+```
+
+The builder tries each eligible dictionary separately. If it keeps a v3 variant encoded against v1 and the browser accepts that encoding, the server can send it. The browser decodes v3 using its saved v1 bytes.
+
+If the only variant uses v2's digest and the browser offers a different v1 digest, the server falls back to an ordinary v3 response, such as gzip. Either way, if v3 advertises the script with `Use-As-Dictionary`, the browser can retain the decoded v3 bytes for its next visit.

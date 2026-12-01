@@ -1,0 +1,62 @@
+name: Build compression dictionaries
+description: Generate and verify RFC 9842 variants for a finished web build before packaging it.
+inputs:
+  out-dir:
+    description: Directory containing the current, completed web build.
+    required: true
+  previous:
+    description: Directories containing previous deployed builds, one per line.
+  previous-images:
+    description: Exact previous Docker image references, one per line.
+  image:
+    description: Image repository to use with older stable Git tags, such as example/web.
+  image-path:
+    description: Absolute directory containing the web build inside each image.
+  release-tag:
+    description: Current vX.Y.Z tag, optionally with a prerelease suffix. Defaults to the current release tag.
+  history-count:
+    description: Number of previous stable tags to try when image is set.
+    default: '2'
+  encodings:
+    description: Comma-separated encodings to produce.
+    default: dcb,dcz
+  min-size:
+    description: Minimum uncompressed bytes for a new dictionary.
+    default: '8192'
+  min-savings:
+    description: Minimum fractional saving compared with the ordinary response.
+    default: '0.1'
+  report:
+    description: Optional JSON diagnostics file outside the release directories.
+  concurrency:
+    description: Maximum assets to encode concurrently. Defaults to the CLI limit.
+outputs:
+  manifest:
+    description: Absolute path of the generated dictasset.json.
+    value: ${{ steps.build.outputs.manifest }}
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+      with:
+        node-version: '22'
+    - name: Check compression tools
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/action/setup-codecs.sh"
+    - name: Build and verify dictionary variants
+      id: build
+      shell: bash
+      env:
+        DICTASSET_OUT_DIR: ${{ inputs.out-dir }}
+        DICTASSET_PREVIOUS: ${{ inputs.previous }}
+        DICTASSET_PREVIOUS_IMAGES: ${{ inputs.previous-images }}
+        DICTASSET_IMAGE: ${{ inputs.image }}
+        DICTASSET_IMAGE_PATH: ${{ inputs.image-path }}
+        DICTASSET_RELEASE_TAG: ${{ inputs.release-tag }}
+        DICTASSET_HISTORY_COUNT: ${{ inputs.history-count }}
+        DICTASSET_ENCODINGS: ${{ inputs.encodings }}
+        DICTASSET_MIN_SIZE: ${{ inputs.min-size }}
+        DICTASSET_MIN_SAVINGS: ${{ inputs.min-savings }}
+        DICTASSET_REPORT: ${{ inputs.report }}
+        DICTASSET_CONCURRENCY: ${{ inputs.concurrency }}
+      run: node "$GITHUB_ACTION_PATH/action/release.js"

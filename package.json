@@ -2,6 +2,17 @@
   "name": "dictasset",
   "version": "0.1.0",
   "description": "Build and serve RFC 9842 compression dictionaries for versioned web assets",
+  "keywords": [
+    "compression-dictionary-transport",
+    "compression-dictionary",
+    "rfc9842",
+    "http-compression",
+    "brotli",
+    "zstd",
+    "dcb",
+    "dcz",
+    "web-performance"
+  ],
   "type": "module",
   "license": "MIT",
   "repository": {

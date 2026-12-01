@@ -48,6 +48,7 @@ before(async () => {
   await mkdir(join(root, 'assets'))
   await Promise.all([
     writeFile(join(root, path), text),
+    writeFile(join(root, 'index.html'), '<p>public</p>'),
     writeFile(join(root, path + '.gz'), gzipSync(text)),
     writeFile(join(root, variant), bytes),
     writeFile(
@@ -234,7 +235,7 @@ test('refuses an asset whose symlink leaves the deployment root', async () => {
   }
 })
 
-function nodeAPI(listener) {
+function nodeAPI(listener, base = '/ui/') {
   return async (name, method = 'GET') => {
     // Express sets both prototypes. Retain Shot's stream teardown and byte capture.
     const res = await Shot.inject(
@@ -247,7 +248,7 @@ function nodeAPI(listener) {
 
         listener(req, res)
       },
-      { url: '/ui/' + name, method, headers: dictionaryHeaders },
+      { url: base + name, method, headers: dictionaryHeaders },
     )
 
     return { code: res.statusCode, headers: res.headers, body: res.rawPayload }
@@ -451,8 +452,7 @@ test('Hapi can select an asset when the host has no matching route', async t => 
 test('requestBase serves stripped request paths and advertises the browser-visible public mount', async () => {
   const split = { ...options, publicBase: '/ui', requestBase: '/' }
   const app = express()
-  app.use('/ui', await expressMiddleware(split))
-  app.use((req, res) => res.send(req.url))
+  app.use('/ui', await expressMiddleware(split), express.static(root))
 
   const send = nodeAPI(app)
   const response = await send(path)
@@ -462,6 +462,10 @@ test('requestBase serves stripped request paths and advertises the browser-visib
     'match="/ui/assets/app-*.js", match-dest=("script")',
   )
   assert.equal((await send('dictasset.json')).code, 404)
+  const alternateMount = nodeAPI(app, '/UI/')
+  assert.equal((await alternateMount('dictasset.json')).code, 404)
+  assert.equal((await alternateMount(variant)).code, 404)
+  assert.equal((await alternateMount('index.html')).body.toString(), '<p>public</p>')
 
   const fetchHandler = await createFetchHandler(split)
   const req = new Request('http://localhost/' + path, { headers: dictionaryHeaders })
@@ -472,4 +476,19 @@ test('requestBase serves stripped request paths and advertises the browser-visib
   )
   assert.deepEqual(Buffer.from(await external.arrayBuffer()), bytes)
   assert.equal(await fetchHandler(new Request('http://localhost/ui/' + path)), undefined)
+})
+
+test('global Express middleware protects private files for the configured routing case policy', async () => {
+  for (const caseSensitive of [false, true]) {
+    const app = express()
+    app.set('case sensitive routing', caseSensitive)
+    app.use(await expressMiddleware(options))
+    app.use('/ui', express.static(root))
+    app.use((_req, res) => res.status(418).end())
+
+    const send = nodeAPI(app, '/UI/')
+    assert.equal((await send('dictasset.json')).code, caseSensitive ? 418 : 404)
+    assert.equal((await send(path + '.gz')).code, caseSensitive ? 418 : 404)
+    assert.equal((await send('index.html')).code, caseSensitive ? 418 : 200)
+  }
 })

@@ -29,20 +29,20 @@ func (a *Assets) Handler(next http.Handler) http.Handler {
 			return
 		}
 
-		if !strings.HasPrefix(urlPath, a.requestBase) ||
-			(r.Method != http.MethodGet && r.Method != http.MethodHead) {
+		name, mounted := strings.CutPrefix(urlPath, a.requestBase)
+		if !mounted {
 			next.ServeHTTP(w, r)
 			return
 		}
 
-		name := strings.TrimPrefix(urlPath, a.requestBase)
-		if !safePath(name) {
-			next.ServeHTTP(w, r)
+		// Validate relative to the mount before a static fallback can clean it again.
+		if name != "" && !safePath(strings.TrimSuffix(name, "/")) {
+			http.NotFound(w, r)
 			return
 		}
 
 		asset, ok := a.assets[name]
-		if !ok {
+		if !ok || (r.Method != http.MethodGet && r.Method != http.MethodHead) {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -85,11 +85,15 @@ func (a *Assets) Handler(next http.Handler) http.Handler {
 
 				etag = "W/\"" + asset.SHA256 + "-" + label + "\""
 				h.Set("Content-Encoding", v.Encoding)
-				if r.Header.Get("Range") != "" {
-					request = r.Clone(r.Context())
-					request.Header.Del("Range")
-					request.Header.Del("If-Range")
-				}
+			}
+
+			rangeHeader := r.Header.Get("Range")
+			_, seekable := file.(io.ReadSeeker)
+			if rangeHeader != "" && (v.Encoding != "" || (!seekable && strings.Contains(rangeHeader, ","))) {
+				// Streaming files can advance to one range, but multipart ranges may require rewinding.
+				request = r.Clone(r.Context())
+				request.Header.Del("Range")
+				request.Header.Del("If-Range")
 			}
 
 			h.Set("ETag", etag)
@@ -177,13 +181,34 @@ func (a *Assets) open(v variant) (fs.File, io.ReadSeeker, bool) {
 		return f, s, true
 	}
 
-	b, err := io.ReadAll(f)
-	if err != nil {
-		return nil, nil, false
+	// SectionReader answers ServeContent's size and position probes from metadata.
+	// Only a body read advances the underlying stream.
+	stream := &forwardReader{reader: io.MultiReader(bytes.NewReader(prefix), f)}
+	valid = true
+	return f, io.NewSectionReader(stream, 0, v.Size), true
+}
+
+type forwardReader struct {
+	reader io.Reader
+	offset int64
+}
+
+func (s *forwardReader) ReadAt(p []byte, offset int64) (int, error) {
+	if offset < s.offset {
+		return 0, fs.ErrInvalid
 	}
 
-	valid = true
-	return f, bytes.NewReader(append(prefix, b...)), true
+	if skip := offset - s.offset; skip > 0 {
+		n, err := io.CopyN(io.Discard, s.reader, skip)
+		s.offset += n
+		if err != nil {
+			return 0, err
+		}
+	}
+
+	n, err := io.ReadFull(s.reader, p)
+	s.offset += int64(n)
+	return n, err
 }
 
 func vary(header http.Header, fields ...string) {

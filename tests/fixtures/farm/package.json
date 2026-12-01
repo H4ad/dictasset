@@ -1,0 +1,9 @@
+{
+  "name": "dictasset-farm-test",
+  "private": true,
+  "type": "module",
+  "devDependencies": {
+    "@farmfe/core": "^2.0.0",
+    "dictasset": "workspace:*"
+  }
+}

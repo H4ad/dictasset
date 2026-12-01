@@ -1,6 +1,6 @@
 # Develop and test dictasset
 
-Run these commands from the repository root. Use Node 22.14 or later, the pnpm version in `package.json`, and Go 1.22 or later. The bundler suite also needs Bun 1.3 or later. Tests that build historical variants use the Brotli CLI (1.1+ with dictionary support) and the Zstandard CLI (1.5+).
+Run these commands from the repository root. Use Node 22.14 or later, the pnpm version in `package.json`, and Go 1.22 or later. The bundler suite also needs Bun 1.3 or later. Tests that build historical variants use the patched Brotli CLI described in the [build guide](building.md) and the Zstandard CLI (1.5+).
 
 ```sh
 pnpm install --frozen-lockfile
@@ -10,6 +10,8 @@ pnpm check
 ```
 
 `pnpm fmt` formats JavaScript, TypeScript, project configuration and Go. Use `pnpm fmt:check` for a read-only check. Oxlint enforces braces and blank lines after conditionals, and `pnpm lint` also runs `go vet`. The main check runs TypeScript and the Node test suite, including builds, bundlers, HTTP adapters and release action tests.
+
+The private Farm fixture builds both releases with the real compiler. Run `pnpm audit --prod` for the package and `pnpm -C tests/fixtures/farm audit` for the compiler. Farm 2.0.1 uses Zod 3 to validate local configuration and plugin definitions. Use trusted build configuration with Farm. Its Zod advisory remains visible in the fixture audit until Farm supports a patched validator. [Zod security advisory](https://github.com/advisories/GHSA-mrhx-c7xc-m3w5)
 
 ## Check package consumers and release upgrades
 

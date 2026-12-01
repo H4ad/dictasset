@@ -16,7 +16,7 @@ func frontend(directory string) (http.Handler, error) {
 	if err != nil {
 		return nil, err
 	}
-	static := http.StripPrefix("/console", http.FileServerFS(files))
+	static := http.StripPrefix("/console/", http.FileServerFS(files))
 	return assets.Handler(static), nil
 }
 ```
@@ -38,6 +38,6 @@ return http.StripPrefix("/console", assets.Handler(http.FileServerFS(files))), n
 
 To embed a release, embed the generated directory with `//go:embed all:dist`, select its root with `fs.Sub(embedded, "dist")`, and pass that filesystem to `Open`. Keep each release directory immutable while serving requests and open a new index when switching releases.
 
-At startup the middleware reads the manifest and indexes available representations. On each request it checks the selected sidecar's size, framing and dictionary digest before sending it. A missing or invalid sidecar falls back to the next acceptable representation. Range requests use the original asset when the client accepts identity. Registration also works on a first release with no historical files.
+At startup the middleware reads the manifest and indexes available representations. On each request it checks the selected sidecar's size, framing and dictionary digest before sending it. A missing or invalid sidecar falls back to the next acceptable representation. Range requests use the original asset when the client accepts identity. On filesystems with forward-only reads, a single range streams up to its end and a multipart request receives the full asset. Registration also works on a first release with no historical files.
 
 Run `go test -race ./...` in the module for the Go suite. A checkout of the complete repository also supports `go test -race -tags=interop ./...`, which builds two releases with the JavaScript CLI and decodes responses over HTTP with both codecs.

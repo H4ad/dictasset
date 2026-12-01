@@ -141,7 +141,6 @@
     "unplugin": "3.7.0"
   },
   "devDependencies": {
-    "@farmfe/core": "^2.0.0",
     "@hapi/hapi": "^21.4.14",
     "@hapi/shot": "^6.0.3",
     "@nestjs/common": "^12.6.3",

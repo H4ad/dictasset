@@ -2,7 +2,7 @@
 
 Run the action after bundling, ordinary gzip/Brotli compression and any edits to the emitted files. Package the resulting directory as a unit. A first release writes dictionary advertisements that can benefit returning visitors after the next upgrade.
 
-The action runs on `ubuntu-24.04`, sets up Node 22 and calls the CLI included with the action. It checks both native codecs with a dictionary round trip and installs the Ubuntu packages if needed. Ubuntu 24.04 provides Brotli 1.1 and Zstandard 1.5. If the installed Brotli package lacks dictionary support, the action builds a SHA-256-pinned upstream release into the job's temporary directory. [Ubuntu Brotli package](https://packages.ubuntu.com/noble/brotli) · [Ubuntu Zstandard package](https://packages.ubuntu.com/noble/zstd)
+The action runs on `ubuntu-24.04`, sets up Node 22 and calls the CLI included with the action. It checks both native codecs with a dictionary round trip and installs the Ubuntu packages if needed. Keep preinstalled codecs current with your distribution’s security updates. If the installed Brotli package lacks dictionary support, the action builds Brotli 1.2.1 from a SHA-256-pinned archive in the job’s temporary directory. [Brotli security release](https://github.com/google/brotli/releases/tag/v1.2.1) · [Ubuntu Zstandard package](https://packages.ubuntu.com/noble/zstd)
 
 ## Previous build directories
 

@@ -2,7 +2,7 @@
 
 Run the commands below from your frontend project's root. After your frontend build creates `dist/`, run `dictasset build ./dist`. The directory you pass is where dictasset reads the finished assets and writes its manifest and compressed variants.
 
-Use Node 22.14 or later. To build upgrades with the default encodings, install the `brotli` CLI (1.1+ with dictionary support) for `dcb` and the `zstd` CLI (1.5+) for `dcz`. A first build with empty history needs neither encoder.
+Use Node 22.14 or later. To build upgrades with the default encodings, install the `brotli` CLI with dictionary support for `dcb` and the `zstd` CLI (1.5+) for `dcz`. Use Brotli 1.2.1 or later, or a distribution package with the decoder security fix backported. A first build with empty history needs neither encoder. [Brotli security release](https://github.com/google/brotli/releases/tag/v1.2.1)
 
 ## First release
 

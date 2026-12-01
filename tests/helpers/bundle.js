@@ -94,20 +94,8 @@ export async function bundleWith(tool, entry, outDir, filename, previous) {
       throw new AggregateError(result.logs)
     }
   } else if (tool === 'farm') {
-    const { build } = await import('@farmfe/core')
-    await build({
-      root,
-      compilation: {
-        input: { app: entry },
-        output: {
-          path: outDir,
-          entryFilename: filename,
-          targetEnv: 'browser-esnext',
-        },
-        persistentCache: false,
-      },
-      plugins: [plugin],
-    })
+    const { buildWithFarm } = await import('../fixtures/farm/build.js')
+    await buildWithFarm({ root, entry, outDir, filename, plugin })
   } else {
     throw Error('Unknown bundler ' + tool)
   }

@@ -21,16 +21,17 @@ probe_brotli() {
 
 build_brotli() {
   local destination=$1
+  local version=1.2.1
   local archive="$scratch/brotli.tar.gz"
-  local checksum=e720a6ca29428b803f4ad165371771f5398faba397edf6778837a18599ea13ff
+  local checksum=98d35d11a78dc453aebb7d10c3748f3f73ff78c8267c0dc697b8631f67bf7e8f
 
   curl --fail --location --silent --show-error \
     --output "$archive" \
-    https://codeload.github.com/google/brotli/tar.gz/refs/tags/v1.1.0
+    "https://codeload.github.com/google/brotli/tar.gz/refs/tags/v$version"
   printf '%s  %s\n' "$checksum" "$archive" | sha256sum --check --status
   tar -xzf "$archive" -C "$scratch"
 
-  cmake -S "$scratch/brotli-1.1.0" -B "$scratch/build" \
+  cmake -S "$scratch/brotli-$version" -B "$scratch/build" \
     -DCMAKE_BUILD_TYPE=Release \
     -DBUILD_SHARED_LIBS=OFF
   cmake --build "$scratch/build" --target brotli --parallel 4
@@ -48,7 +49,7 @@ if [[ -r /etc/os-release ]]; then
 fi
 
 if [[ ${ID:-} != ubuntu || ${VERSION_ID:-} != 24.04 ]]; then
-  echo 'Install zstd >=1.5 and brotli >=1.1 with shared dictionary support.' >&2
+  echo 'Install zstd >=1.5 and a security-patched Brotli CLI with shared dictionary support.' >&2
   exit 1
 fi
 

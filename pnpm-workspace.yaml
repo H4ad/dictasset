@@ -1,4 +1,9 @@
 packages:
   - packages/*
+  - tests/fixtures/farm
+# Resolve the private Farm compiler independently of the published package.
+sharedWorkspaceLockfile: false
 allowBuilds:
   esbuild: true
+overrides:
+  '@farmfe/core@2.0.1>vite': ^6.4.4

@@ -39,7 +39,7 @@ In a server with an existing request listener, pass a third argument to `serve(r
 
 ## Express and Connect
 
-Register dictasset before the static middleware. A request for a registered script goes through negotiation, while an unlisted HTML file continues to the static mount. The cache policy below applies to the versioned manifest assets.
+Mount dictasset and the static fallback at the same prefix, with dictasset first. Express strips the prefix before calling either handler, so use `requestBase: '/'`. Keep `publicBase: '/ui/'` for the URL the browser learns. This gives both handlers the same path for the private-file check and lets unlisted HTML files reach the fallback.
 
 ```js
 import express from 'express'
@@ -47,16 +47,17 @@ import { expressMiddleware } from 'dictasset/express'
 
 const app = express()
 const root = 'dist'
-app.use(await expressMiddleware({
+const assets = await expressMiddleware({
   root,
   publicBase: '/ui/',
+  requestBase: '/',
   headers: { 'cache-control': 'public, max-age=31536000, immutable' },
-}))
-app.use('/ui', express.static(root))
+})
+app.use('/ui', assets, express.static(root))
 app.listen(3000)
 ```
 
-Connect uses the same middleware. In a Connect app with `serve-static`, pass the public mount to the static fallback.
+Connect takes one handler per `use` call. Register both handlers at the same mount.
 
 ```js
 import connect from 'connect'
@@ -64,12 +65,15 @@ import serveStatic from 'serve-static'
 import { expressMiddleware } from 'dictasset/express'
 
 const app = connect()
-app.use(await expressMiddleware({
-  root: 'dist',
+const root = 'dist'
+const assets = await expressMiddleware({
+  root,
   publicBase: '/ui/',
+  requestBase: '/',
   headers: { 'cache-control': 'public, max-age=31536000, immutable' },
-}))
-app.use('/ui', serveStatic('dist'))
+})
+app.use('/ui', assets)
+app.use('/ui', serveStatic(root))
 app.listen(3000)
 ```
 

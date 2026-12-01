@@ -202,6 +202,23 @@ func TestPrivatePathsAndFallbacks(t *testing.T) {
 	}
 }
 
+func TestFallbackReceivesOnlyValidMountPaths(t *testing.T) {
+	h := newHandler(t, fixture(t), "/console/")
+	for _, method := range []string{"GET", "HEAD", "POST"} {
+		for _, target := range []string{"/console/", "/console/help/", "/console/settings", "/outside"} {
+			if got := get(t, h, method, target, nil).Code; got != 418 {
+				t.Errorf("%s %s: expected fallback, got %d", method, target, got)
+			}
+		}
+
+		for _, target := range []string{"/console/help//topic", "/console/./help"} {
+			if got := get(t, h, method, target, nil).Code; got != 404 {
+				t.Errorf("%s %s: expected 404, got %d", method, target, got)
+			}
+		}
+	}
+}
+
 func TestFallbackHeadersAndCORS(t *testing.T) {
 	h := newHandler(t, fixture(t), "")
 	headers := map[string]string{
@@ -281,18 +298,67 @@ func TestRejectedManifest(t *testing.T) {
 }
 
 func TestNonSeekableFS(t *testing.T) {
-	h := newHandler(t, streamFS{fixture(t)}, "")
-	w := get(t, h, "GET", "/"+assetName, map[string]string{
+	files := fixture(t)
+	bodyReads := 0
+	h := newHandler(t, streamFS{files, &bodyReads}, "")
+	headers := map[string]string{
 		"Available-Dictionary": available,
 		"Accept-Encoding":      "dcb",
-	})
-	if w.Code != 200 || w.Header().Get("Content-Encoding") != "dcb" {
-		t.Errorf("stream FS %d, %q", w.Code, w.Header().Get("Content-Encoding"))
+	}
+
+	w := get(t, h, "GET", "/"+assetName, headers)
+	if w.Code != 200 || w.Header().Get("Content-Encoding") != "dcb" ||
+		!bytes.Equal(w.Body.Bytes(), files[assetName+"."+hashHex+".dcb"].Data) {
+		t.Fatal("incorrect streamed dictionary response")
+	}
+
+	bodyReads = 0
+	head := get(t, h, "HEAD", "/"+assetName, headers)
+	if head.Code != 200 || head.Body.Len() != 0 || bodyReads != len(magic("dcb"))+32 {
+		t.Fatalf("dictionary HEAD: status %d, read %d bytes", head.Code, bodyReads)
+	}
+
+	bodyReads = 0
+	headers = map[string]string{"Range": "bytes=5-9"}
+	head = get(t, h, "HEAD", "/"+assetName, headers)
+	if head.Code != 206 || head.Body.Len() != 0 || bodyReads != 0 {
+		t.Fatalf("identity HEAD: status %d, read %d bytes", head.Code, bodyReads)
+	}
+
+	headers["If-None-Match"] = head.Header().Get("ETag")
+	w = get(t, h, "GET", "/"+assetName, headers)
+	if w.Code != 304 || w.Body.Len() != 0 || bodyReads != 0 {
+		t.Fatalf("conditional identity: status %d, read %d bytes", w.Code, bodyReads)
+	}
+
+	delete(headers, "If-None-Match")
+	w = get(t, h, "GET", "/"+assetName, headers)
+	if w.Code != 206 || !bytes.Equal(w.Body.Bytes(), newBytes[5:10]) || bodyReads != 10 {
+		t.Fatalf("single range: status %d, read %d bytes", w.Code, bodyReads)
+	}
+
+	headers["Range"] = "bytes=10-15,0-4"
+	w = get(t, h, "GET", "/"+assetName, headers)
+	if w.Code != 200 || !bytes.Equal(w.Body.Bytes(), newBytes) {
+		t.Fatal("multipart request on streaming filesystem did not receive the full asset")
 	}
 }
 
-type streamFS struct{ fs.FS }
-type streamFile struct{ fs.File }
+type streamFS struct {
+	fs.FS
+	bytesRead *int
+}
+
+type streamFile struct {
+	fs.File
+	bytesRead *int
+}
+
+func (f streamFile) Read(p []byte) (int, error) {
+	n, err := f.File.Read(p)
+	*f.bytesRead += n
+	return n, err
+}
 
 func (s streamFS) Open(path string) (fs.File, error) {
 	f, err := s.FS.Open(path)
@@ -300,7 +366,7 @@ func (s streamFS) Open(path string) (fs.File, error) {
 		return nil, err
 	}
 
-	return streamFile{f}, nil
+	return streamFile{f, s.bytesRead}, nil
 }
 
 func TestRepresentationPreconditions(t *testing.T) {

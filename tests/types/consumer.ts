@@ -5,13 +5,11 @@ import rolldown from 'dictasset/rolldown'
 import webpack from 'dictasset/webpack'
 import rspack from 'dictasset/rspack'
 import rsbuild from 'dictasset/rsbuild'
-import farm from 'dictasset/farm'
 import bun from 'dictasset/bun'
 import esbuild from 'dictasset/esbuild'
 import parcelReporter from 'dictasset/parcel'
 import { defineConfig } from 'vite'
 import { defineConfig as defineRsbuild } from '@rsbuild/core'
-import { defineConfig as defineFarm } from '@farmfe/core'
 import { build } from 'esbuild'
 import { rollup as createRollup } from 'rollup'
 import { rolldown as createRolldown } from 'rolldown'
@@ -42,7 +40,6 @@ import { Elysia } from 'elysia'
 const options = { previous: ['old'] }
 defineConfig({ plugins: [vite(options)] })
 defineRsbuild({ plugins: [rsbuild(options)] })
-defineFarm({ plugins: [farm(options)] })
 build({ plugins: [esbuild(options)] })
 createRollup({ plugins: [rollup(options)] })
 createRolldown({ plugins: [rolldown(options)] })

@@ -72,12 +72,7 @@ function byteRange(headers, size, etag, modified) {
   return { start, end }
 }
 
-function requestPath(input, base) {
-  const pathname = new URL(input).pathname
-  if (!pathname.startsWith(base)) {
-    return
-  }
-
+function requestPath(pathname, base) {
   const parts = pathname
     .slice(base.length)
     .split('/')
@@ -159,23 +154,31 @@ async function serve(asset, file, handle, method, request, headers) {
 
 export async function createResolver(options) {
   const { assets, internal, base } = await loadCatalog(options)
-  return async (url, method, request, existingHeaders) => {
+  return async (url, method, request, existingHeaders, caseSensitiveMount = true) => {
     let name
+    let matchesMount
     try {
-      name = requestPath(url, base)
+      const pathname = new URL(url).pathname
+      const prefix = pathname.slice(0, base.length)
+      matchesMount = prefix === base
+      if (
+        !matchesMount &&
+        (caseSensitiveMount || prefix.toLowerCase() !== base.toLowerCase())
+      ) {
+        return
+      }
+
+      name = requestPath(pathname, base)
     } catch {
       return new Response(null, { status: 400 })
-    }
-
-    if (name === undefined) {
-      return
     }
 
     if (internal.has(name) || isInternal(name)) {
       return new Response(null, { status: 404 })
     }
 
-    if (method !== 'GET' && method !== 'HEAD') {
+    // Only private files need interception through a differently cased mount.
+    if (!matchesMount || (method !== 'GET' && method !== 'HEAD')) {
       return
     }
 

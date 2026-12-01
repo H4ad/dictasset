@@ -6,8 +6,11 @@
     "strict": true,
     "noEmit": true,
     "skipLibCheck": true,
+    "paths": {
+      "@farmfe/core": ["./tests/fixtures/farm/node_modules/@farmfe/core/dist/index.d.ts"]
+    },
     "types": ["node"],
     "lib": ["ES2023", "DOM", "DOM.Iterable"]
   },
-  "include": ["types/**/*.d.ts", "tests/types/**/*.ts"]
+  "include": ["types/**/*.d.ts", "tests/types/**/*.ts", "tests/fixtures/farm/consumer.ts"]
 }

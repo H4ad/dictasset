@@ -17,13 +17,19 @@ export function isInternal(name) {
 }
 
 async function publicFile(root, name) {
-  if (!validPath(name)) throw new Error('Invalid artifact path')
+  if (!validPath(name)) {
+    throw new Error('Invalid artifact path')
+  }
+
   try {
     const file = await realpath(resolve(root, name))
     const local = relative(root, file)
-    if (!local || isAbsolute(local) || local === '..' || local.startsWith('..' + sep)) return
+    if (!local || isAbsolute(local) || local === '..' || local.startsWith('..' + sep)) {
+      return
+    }
+
     const info = await stat(file)
-    if (info.isFile())
+    if (info.isFile()) {
       return {
         file,
         size: info.size,
@@ -32,34 +38,45 @@ async function publicFile(root, name) {
         ino: info.ino,
         dev: info.dev,
       }
+    }
   } catch (error) {
-    if (error.code !== 'ENOENT' && error.code !== 'ENOTDIR') throw error
+    if (error.code !== 'ENOENT' && error.code !== 'ENOTDIR') {
+      throw error
+    }
   }
 }
 
 async function deltaFile(root, variant) {
   const { encoding, dictionary, path, size } = variant
   const file = await publicFile(root, path)
-  if (!file || file.size !== size) return
+  if (!file || file.size !== size) {
+    return
+  }
+
   const prefix = Buffer.concat([magics[encoding], Buffer.from(dictionary, 'hex')])
   const handle = await open(file.file, 'r')
   try {
     const buffer = Buffer.alloc(prefix.length)
     const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0)
-    if (bytesRead === prefix.length && buffer.equals(prefix))
+    if (bytesRead === prefix.length && buffer.equals(prefix)) {
       return { ...file, encoding, dictionary }
+    }
   } finally {
     await handle.close()
   }
 }
 
 function advertisement(base, registration) {
-  if (!registration) return
+  if (!registration) {
+    return
+  }
+
   const { match, destination } = registration
   const publicUrl = new URL('https://example.invalid')
   publicUrl.pathname = '/' + match.replaceAll('%', '%25')
   const literal = value => value.replace(/[\\*?+(){}:]/g, '\\$&')
-  const pattern = literal(base) + publicUrl.pathname.slice(1).split('*').map(literal).join('*')
+  const pattern =
+    literal(base) + publicUrl.pathname.slice(1).split('*').map(literal).join('*')
   const field = pattern.replace(/["\\]/g, '\\$&')
   return 'match="' + field + '", match-dest=("' + destination + '")'
 }
@@ -68,15 +85,23 @@ function mountPath(value, name) {
   if (typeof value !== 'string' || !value.startsWith('/') || /[?#\\\s]/.test(value)) {
     throw new TypeError(name + ' must be an absolute URL pathname')
   }
-  if (value === '/') return '/'
+
+  if (value === '/') {
+    return '/'
+  }
+
   const parts = value.replace(/\/$/, '').slice(1).split('/').map(decodeURIComponent)
   // oxlint-disable-next-line no-control-regex -- Reject ASCII controls in decoded URL segments.
   const invalidSegmentCharacter = /[/*?#\\\x00-\x1f\x7f]/
   if (
-    parts.some(part => !part || part === '.' || part === '..' || invalidSegmentCharacter.test(part))
+    parts.some(
+      part =>
+        !part || part === '.' || part === '..' || invalidSegmentCharacter.test(part),
+    )
   ) {
     throw new TypeError('Invalid ' + name)
   }
+
   const url = new URL('https://example.invalid')
   url.pathname = value.endsWith('/') ? value : value + '/'
   return url.pathname
@@ -87,15 +112,23 @@ export async function loadCatalog({ root, publicBase = '/', requestBase = public
   const base = mountPath(requestBase, 'requestBase')
   const dir = await realpath(root)
   const manifest = await readManifest(dir)
-  if (!manifest) throw new Error('Missing dictasset.json')
+  if (!manifest) {
+    throw new Error('Missing dictasset.json')
+  }
 
   const assets = new Map()
   const internal = new Set(['dictasset.json'])
   for (const entry of manifest.assets) {
     const { path, sha256, registration, variants } = entry
-    if (isInternal(path)) throw new Error('Invalid public asset entry')
+    if (isInternal(path)) {
+      throw new Error('Invalid public asset entry')
+    }
+
     const identity = await publicFile(dir, path)
-    if (!identity) throw new Error('Missing or inaccessible public asset: ' + path)
+    if (!identity) {
+      throw new Error('Missing or inaccessible public asset: ' + path)
+    }
+
     const ordinary = [{ ...identity, encoding: 'identity' }]
     for (const [extension, encoding] of [
       ['br', 'br'],
@@ -104,13 +137,19 @@ export async function loadCatalog({ root, publicBase = '/', requestBase = public
       const name = path + '.' + extension
       internal.add(name)
       const file = await publicFile(dir, name)
-      if (file) ordinary.push({ ...file, encoding })
+      if (file) {
+        ordinary.push({ ...file, encoding })
+      }
     }
+
     const deltas = []
     for (const variant of variants) {
       const file = await deltaFile(dir, variant)
-      if (file) deltas.push(file)
+      if (file) {
+        deltas.push(file)
+      }
     }
+
     assets.set(path, {
       path,
       sha256,
@@ -119,5 +158,6 @@ export async function loadCatalog({ root, publicBase = '/', requestBase = public
       registration: advertisement(registrationBase, registration),
     })
   }
+
   return { assets, internal, base }
 }

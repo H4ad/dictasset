@@ -9,6 +9,7 @@ export async function honoMiddleware(options) {
       syncRepresentationHeaders(context.res.headers, response)
       return response
     }
+
     return next()
   }
 }

@@ -1,21 +1,40 @@
-function order(a, b) {
-  return a < b ? -1 : a > b ? 1 : 0
+function order(left, right) {
+  if (left < right) {
+    return -1
+  }
+
+  if (left > right) {
+    return 1
+  }
+
+  return 0
 }
 
 export function finishReport(report, manifestText) {
   // Encoding tasks finish concurrently. Keep the report stable across runs.
   report.variants.sort(
-    (a, b) =>
-      order(a.path, b.path) || order(a.dictionary, b.dictionary) || order(a.encoding, b.encoding),
+    (left, right) =>
+      order(left.path, right.path) ||
+      order(left.dictionary, right.dictionary) ||
+      order(left.encoding, right.encoding),
   )
   report.pairingSkips.sort(
-    (a, b) =>
-      order(a.path, b.path) || order(a.dictionary, b.dictionary) || order(a.reason, b.reason),
+    (left, right) =>
+      order(left.path, right.path) ||
+      order(left.dictionary, right.dictionary) ||
+      order(left.reason, right.reason),
   )
+
   const manifestBytes = Buffer.byteLength(manifestText)
   const variantBytes = report.variants.reduce(
-    (n, v) => n + (v.status === 'written' ? v.wireBytes : 0),
+    (total, variant) => total + (variant.status === 'written' ? variant.wireBytes : 0),
     0,
   )
-  return { ...report, manifestBytes, variantBytes, totalBytes: manifestBytes + variantBytes }
+
+  return {
+    ...report,
+    manifestBytes,
+    variantBytes,
+    totalBytes: manifestBytes + variantBytes,
+  }
 }

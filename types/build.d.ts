@@ -1,17 +1,21 @@
 export type Encoding = 'dcb' | 'dcz'
+
 export interface Registration {
   match: string
   destination: 'script' | 'style'
 }
+
 export interface Family extends Registration {
   family: string
 }
+
 export interface Variant {
   path: string
   dictionary: string
   encoding: Encoding
   size: number
 }
+
 export interface Asset {
   path: string
   family: string
@@ -19,10 +23,12 @@ export interface Asset {
   registration?: Registration
   variants: Variant[]
 }
+
 export interface Manifest {
   version: 1
   assets: Asset[]
 }
+
 export interface BuildReport {
   registrationSkips: {
     path: string
@@ -46,6 +52,7 @@ export interface BuildReport {
   variantBytes: number
   totalBytes: number
 }
+
 export interface BuildOptions {
   onReport?: (report: BuildReport) => void | Promise<void>
   outDir: string
@@ -58,4 +65,5 @@ export interface BuildOptions {
   concurrency?: number
   encodings?: Encoding[]
 }
+
 export function buildDictionaries(options: BuildOptions): Promise<Manifest>

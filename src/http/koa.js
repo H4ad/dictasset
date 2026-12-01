@@ -6,7 +6,10 @@ export async function koaMiddleware(options) {
   const resolve = await createNodeResolver(options)
   return async function dictionaryAssets(ctx, next) {
     const response = await resolve(ctx.req, ctx.response.headers)
-    if (!response) return next()
+    if (!response) {
+      return next()
+    }
+
     ctx.body = response.body ? Readable.fromWeb(response.body) : null
     ctx.status = response.status
     copyHeaders(

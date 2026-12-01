@@ -35,7 +35,11 @@ async function main([command, ...args]) {
     console.log(help)
     return
   }
-  if (command !== 'build') throw new Error(usage)
+
+  if (command !== 'build') {
+    throw new Error(usage)
+  }
+
   const { values, positionals } = parseArgs({
     args,
     allowPositionals: true,
@@ -49,24 +53,36 @@ async function main([command, ...args]) {
       report: { type: 'string' },
     },
   })
+
   const directories = [...positionals, ...(values.out ?? [])]
+
   if (directories.length > 1) {
-    throw new Error('Specify one build directory, either as an argument or with --out.\n' + usage)
+    throw new Error(
+      'Specify one build directory, either as an argument or with --out.\n' + usage,
+    )
   }
+
   const [outDir] = directories
-  if (!outDir) throw new Error(usage)
+
+  if (!outDir) {
+    throw new Error(usage)
+  }
+
   const optionalNumber = value => (value === undefined ? undefined : Number(value))
+  const onReport = values.report
+    ? await reportWriter(values.report, [outDir, ...(values.previous ?? [])])
+    : undefined
+
   const manifest = await buildDictionaries({
     outDir,
     previous: values.previous,
-    onReport: values.report
-      ? await reportWriter(values.report, [outDir, ...(values.previous ?? [])])
-      : undefined,
+    onReport,
     minSize: optionalNumber(values['min-size']),
     minSavings: optionalNumber(values['min-savings']),
     encodings: values.encodings?.split(','),
     concurrency: optionalNumber(values.concurrency),
   })
+
   const total = manifest.assets.reduce((sum, asset) => sum + asset.variants.length, 0)
   console.log(`dictasset: ${manifest.assets.length} assets, ${total} verified variants`)
 }

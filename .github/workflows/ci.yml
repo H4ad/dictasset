@@ -60,4 +60,10 @@ jobs:
       - name: Verify the action output
         env:
           MANIFEST: ${{ steps.dictionary.outputs.manifest }}
-        run: node -e 'const m = require(process.env.MANIFEST); if (m.assets[0]?.registration?.match !== "app-*.js") process.exit(1)'
+        run: |
+          node <<'JS'
+          const assert = require('node:assert/strict')
+          const manifest = require(process.env.MANIFEST)
+
+          assert.equal(manifest.assets[0]?.registration?.match, 'app-*.js')
+          JS

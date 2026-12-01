@@ -14,14 +14,24 @@ export const hapiPlugin = {
         if (
           previous.output.statusCode !== 404 ||
           server.match(request.method, request.path, request.info.hostname)
-        )
+        ) {
           return toolkit.continue
-      } else if (previous.statusCode !== 200) return toolkit.continue
+        }
+      } else if (previous.statusCode !== 200) {
+        return toolkit.continue
+      }
+
       const headers = { ...request.raw.res.getHeaders(), ...previous.headers }
       delete headers['content-type'] // The previous handler may have produced a different representation.
       const response = await resolve(request.raw.req, headers)
-      if (!response) return toolkit.continue
-      if (previous.source instanceof Readable) previous.source.destroy()
+      if (!response) {
+        return toolkit.continue
+      }
+
+      if (previous.source instanceof Readable) {
+        previous.source.destroy()
+      }
+
       const result = toolkit
         .response(response.body ? Readable.fromWeb(response.body) : null)
         .code(response.status)

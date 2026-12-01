@@ -9,12 +9,23 @@ export function farmResources(options) {
   return {
     finalizeResources: {
       async executor({ resourcesMap, config }) {
-        if (config.mode === 'development' || config.output?.targetEnv?.startsWith('node')) return
+        if (
+          config.mode === 'development' ||
+          config.output?.targetEnv?.startsWith('node')
+        ) {
+          return
+        }
+
         const stage = await mkdtemp(join(tmpdir(), 'dictasset-farm-'))
+
         try {
           for (const resource of Object.values(resourcesMap)) {
-            if (resource.emitted) continue
+            if (resource.emitted) {
+              continue
+            }
+
             const name = resource.name
+
             if (
               posix.normalize(name) !== name ||
               name.startsWith('/') ||
@@ -24,15 +35,20 @@ export function farmResources(options) {
             ) {
               throw new Error('Invalid Farm output filename')
             }
+
             const file = join(stage, name)
             await mkdir(dirname(file), { recursive: true })
             await writeFile(file, Uint8Array.from(resource.bytes))
           }
+
           const manifest = await buildDictionaries({ ...options, outDir: stage })
           const names = [
             'dictasset.json',
-            ...manifest.assets.flatMap(asset => asset.variants.map(v => v.path)),
+            ...manifest.assets.flatMap(asset =>
+              asset.variants.map(variant => variant.path),
+            ),
           ]
+
           for (const name of names) {
             resourcesMap[name] = {
               name,
@@ -45,6 +61,7 @@ export function farmResources(options) {
               origin: { type: 'Module', value: 'dictasset' },
             }
           }
+
           return resourcesMap
         } finally {
           await rm(stage, { recursive: true, force: true })

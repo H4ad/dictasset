@@ -1,6 +1,8 @@
 {
   "$schema": "./node_modules/oxfmt/configuration_schema.json",
-  "printWidth": 100,
+  "printWidth": 90,
+  "objectWrap": "preserve",
+  "sortPackageJson": false,
   "tabWidth": 2,
   "singleQuote": true,
   "semi": false,

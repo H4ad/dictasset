@@ -23,6 +23,7 @@ func (r *releaseReader) allowed(path string) bool {
 	if !ok {
 		return true
 	}
+
 	dir := "."
 	for _, part := range strings.Split(path, "/") {
 		entries, ok := r.dirs[dir]
@@ -31,22 +32,27 @@ func (r *releaseReader) allowed(path string) bool {
 			if err != nil {
 				return false
 			}
+
 			entries = map[string]fs.FileMode{}
 			for _, entry := range list {
 				entries[entry.Name()] = entry.Type()
 			}
+
 			r.dirs[dir] = entries
 		}
+
 		mode, found := entries[part]
 		if !found || mode&fs.ModeSymlink != 0 {
 			return false
 		}
+
 		if dir == "." {
 			dir = part
 		} else {
 			dir += "/" + part
 		}
 	}
+
 	return true
 }
 
@@ -59,12 +65,18 @@ func (r *releaseReader) file(name, enc string) (storedFile, error) {
 	if !r.allowed(name) {
 		return storedFile{}, fs.ErrNotExist
 	}
+
 	info, err := fs.Stat(r.files, name)
 	if err != nil {
 		return storedFile{}, err
 	}
+
 	if !info.Mode().IsRegular() {
 		return storedFile{}, fs.ErrInvalid
 	}
-	return storedFile{item: variant{Path: name, Encoding: enc, Size: info.Size()}, mod: info.ModTime()}, nil
+
+	return storedFile{
+		item: variant{Path: name, Encoding: enc, Size: info.Size()},
+		mod:  info.ModTime(),
+	}, nil
 }

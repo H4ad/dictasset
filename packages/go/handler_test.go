@@ -15,8 +15,9 @@ import (
 )
 
 const (
-	assetName = "assets/editor-12345678.js"
-	selector  = "assets/editor-*.js"
+	assetName           = "assets/editor-12345678.js"
+	selector            = "assets/editor-*.js"
+	consoleRegistration = `match="/console/assets/editor-*.js", match-dest=("script")`
 )
 
 var oldHash = sha256.Sum256([]byte("old version"))
@@ -27,136 +28,210 @@ var available = ":" + base64.StdEncoding.EncodeToString(oldHash[:]) + ":"
 
 func fixture(t *testing.T) fstest.MapFS {
 	t.Helper()
+
 	asset := assetEntry{
-		Path: assetName, Family: "assets/editor.js", SHA256: hex.EncodeToString(newHash[:]),
+		Path:         assetName,
+		Family:       "assets/editor.js",
+		SHA256:       hex.EncodeToString(newHash[:]),
 		Registration: &registration{Match: selector, Destination: "script"},
 	}
+
 	files := fstest.MapFS{assetName: &fstest.MapFile{Data: newBytes}}
 	for _, encoding := range []string{"dcb", "dcz"} {
 		name := assetName + "." + hashHex + "." + encoding
 		data := append([]byte(magic(encoding)), oldHash[:]...)
 		data = append(data, "test body"...)
 		files[name] = &fstest.MapFile{Data: data}
-		asset.Variants = append(asset.Variants, variant{Encoding: encoding, Dictionary: hashHex, Path: name, Size: int64(len(data))})
+		asset.Variants = append(asset.Variants, variant{
+			Encoding:   encoding,
+			Dictionary: hashHex,
+			Path:       name,
+			Size:       int64(len(data)),
+		})
 	}
-	files["dictasset.json"] = &fstest.MapFile{Data: jsonBytes(t, manifest{Version: 1, Assets: []assetEntry{asset}})}
+
+	files["dictasset.json"] = &fstest.MapFile{
+		Data: jsonBytes(t, manifest{Version: 1, Assets: []assetEntry{asset}}),
+	}
+
 	return files
 }
+
 func jsonBytes(t *testing.T, value any) []byte {
 	t.Helper()
+
 	b, err := json.Marshal(value)
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	return b
 }
-func get(t *testing.T, h http.Handler, method, target string, headers map[string]string) *httptest.ResponseRecorder {
+
+func get(
+	t *testing.T,
+	h http.Handler,
+	method, target string,
+	headers map[string]string,
+) *httptest.ResponseRecorder {
 	t.Helper()
+
 	r := httptest.NewRequest(method, target, nil)
 	for k, v := range headers {
 		r.Header.Set(k, v)
 	}
+
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, r)
 	return w
 }
+
 func newHandler(t *testing.T, files fs.FS, base string) http.Handler {
 	t.Helper()
+
 	assets, err := Open(files, Options{PublicBase: base})
 	if err != nil {
 		t.Fatal(err)
 	}
-	return assets.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(418) }))
+
+	return assets.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(418)
+	}))
 }
 
 func TestRegistrationAndDelta(t *testing.T) {
 	files := fixture(t)
 	h := newHandler(t, files, "/console/")
 	for _, tc := range []struct{ enc, dict, want string }{
-		{"", "", ""}, {"gzip", "", ""}, {"dcz", available, "dcz"},
-		{"dcz, dcb", available, "dcb"}, {"dcz;q=1, dcb;q=0.1", available, "dcz"},
-		{"dcb;q=0, *;q=1", available, ""}, {"*", available, ""}, {"dcb", "invalid", ""},
+		{"", "", ""},
+		{"gzip", "", ""},
+		{"dcz", available, "dcz"},
+		{"dcz, dcb", available, "dcb"},
+		{"dcz;q=1, dcb;q=0.1", available, "dcz"},
+		{"dcb;q=0, *;q=1", available, ""},
+		{"*", available, ""},
+		{"dcb", "invalid", ""},
 		{"dcb", ":" + base64.StdEncoding.EncodeToString(newHash[:]) + ":", ""},
 	} {
-		w := get(t, h, "GET", "/console/"+assetName, map[string]string{"Accept-Encoding": tc.enc, "Available-Dictionary": tc.dict})
-		if w.Code != 200 || w.Header().Get("Content-Encoding") != tc.want {
-			t.Errorf("offer %q, hash %q: status %d, encoding %q", tc.enc, tc.dict, w.Code, w.Header().Get("Content-Encoding"))
+		w := get(t, h, "GET", "/console/"+assetName, map[string]string{
+			"Accept-Encoding":      tc.enc,
+			"Available-Dictionary": tc.dict,
+		})
+		encoding := w.Header().Get("Content-Encoding")
+		if w.Code != 200 || encoding != tc.want {
+			t.Errorf("offer %q, hash %q: status %d, encoding %q", tc.enc, tc.dict, w.Code, encoding)
 		}
+
 		if tc.want == "" && !bytes.Equal(w.Body.Bytes(), newBytes) {
 			t.Error("incorrect original")
 		}
-		if got := w.Header().Get("Use-As-Dictionary"); got != `match="/console/assets/editor-*.js", match-dest=("script")` {
+
+		if got := w.Header().Get("Use-As-Dictionary"); got != consoleRegistration {
 			t.Errorf("registration %q", got)
 		}
-		if !strings.Contains(w.Header().Get("Vary"), "Available-Dictionary") || !strings.Contains(w.Header().Get("Vary"), "Accept-Encoding") {
-			t.Errorf("vary %q", w.Header().Get("Vary"))
+
+		vary := w.Header().Get("Vary")
+		if !strings.Contains(vary, "Available-Dictionary") || !strings.Contains(vary, "Accept-Encoding") {
+			t.Errorf("vary %q", vary)
 		}
 	}
+
 	if got := get(t, h, "GET", "/else/"+assetName, nil).Code; got != 418 {
 		t.Errorf("out-of-scope status %d", got)
 	}
 }
+
 func TestRevalidationAndRange(t *testing.T) {
 	h := newHandler(t, fixture(t), "")
 	headers := map[string]string{"Accept-Encoding": "dcz", "Available-Dictionary": available}
 	full := get(t, h, "GET", "/"+assetName, headers)
 	head := get(t, h, "HEAD", "/"+assetName, headers)
-	if full.Code != 200 || head.Body.Len() != 0 || head.Header().Get("Content-Length") != full.Header().Get("Content-Length") {
+	if full.Code != 200 || head.Body.Len() != 0 ||
+		head.Header().Get("Content-Length") != full.Header().Get("Content-Length") {
 		t.Fatal("HEAD disagrees with GET")
 	}
+
 	headers["If-None-Match"] = full.Header().Get("ETag")
 	w := get(t, h, "GET", "/"+assetName, headers)
 	if w.Code != 304 || w.Body.Len() != 0 || w.Header().Get("Use-As-Dictionary") == "" {
 		t.Fatalf("conditional %d, headers %v", w.Code, w.Header())
 	}
+
 	delete(headers, "Available-Dictionary")
 	if w := get(t, h, "GET", "/"+assetName, headers); w.Code != 200 {
 		t.Fatalf("delta validator matched original, %d", w.Code)
 	}
+
 	delete(headers, "If-None-Match")
 	headers["Available-Dictionary"] = available
 	headers["Range"] = "bytes=0-6"
 	w = get(t, h, "GET", "/"+assetName, headers)
-	if w.Code != 206 || w.Body.String() != "current" || w.Header().Get("Use-As-Dictionary") != "" || w.Header().Get("Content-Encoding") != "" {
+	if w.Code != 206 || w.Body.String() != "current" || w.Header().Get("Use-As-Dictionary") != "" ||
+		w.Header().Get("Content-Encoding") != "" {
 		t.Fatalf("range %d %q", w.Code, w.Body.String())
 	}
 }
+
 func TestPrivatePathsAndFallbacks(t *testing.T) {
 	files := fixture(t)
 	files[assetName+"."+hashHex+".dcb"].Data[0] = 0
 	delete(files, assetName+"."+hashHex+".dcz")
 	h := newHandler(t, files, "/console")
-	w := get(t, h, "GET", "/console/"+assetName, map[string]string{"Accept-Encoding": "dcz,dcb", "Available-Dictionary": available})
+	w := get(t, h, "GET", "/console/"+assetName, map[string]string{
+		"Accept-Encoding":      "dcz,dcb",
+		"Available-Dictionary": available,
+	})
 	if w.Code != 200 || !bytes.Equal(w.Body.Bytes(), newBytes) {
 		t.Fatal("did not degrade to original")
 	}
-	for _, name := range []string{"dictasset.json", ".dictasset/dcb-v1.dcb", "assets/stale.dcz", "assets/../dictasset.json", "%2edictasset/dcb-v1.dcb"} {
+
+	for _, name := range []string{
+		"dictasset.json",
+		".dictasset/dcb-v1.dcb",
+		"assets/stale.dcz",
+		"assets/../dictasset.json",
+		"%2edictasset/dcb-v1.dcb",
+	} {
 		if got := get(t, h, "GET", "/console/"+name, nil).Code; got != 404 {
 			t.Errorf("private %q: %d", name, got)
 		}
 	}
+
 	if got := get(t, h, "POST", "/console/"+assetName, nil).Code; got != 418 {
 		t.Errorf("POST %d", got)
 	}
 }
+
 func TestFallbackHeadersAndCORS(t *testing.T) {
 	h := newHandler(t, fixture(t), "")
-	headers := map[string]string{"Available-Dictionary": available, "Accept-Encoding": "dcb", "Sec-Fetch-Site": "cross-site", "Sec-Fetch-Mode": "cors", "Origin": "https://app.example"}
+	headers := map[string]string{
+		"Available-Dictionary": available,
+		"Accept-Encoding":      "dcb",
+		"Sec-Fetch-Site":       "cross-site",
+		"Sec-Fetch-Mode":       "cors",
+		"Origin":               "https://app.example",
+	}
+
 	w := get(t, h, "GET", "/"+assetName, headers)
 	if w.Header().Get("Content-Encoding") != "" {
 		t.Fatal("cross-origin response used dictionary without CORS")
 	}
+
 	wrapped := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "public, max-age=60")
 		w.Header().Set("Vary", "Origin")
 		w.Header().Set("Access-Control-Allow-Origin", r.Header.Get("Origin"))
 		h.ServeHTTP(w, r)
 	})
+
 	w = get(t, wrapped, "GET", "/"+assetName, headers)
-	if w.Header().Get("Content-Encoding") != "dcb" || w.Header().Get("Cache-Control") != "public, max-age=60" || !strings.Contains(w.Header().Get("Vary"), "Origin") {
+	if w.Header().Get("Content-Encoding") != "dcb" ||
+		w.Header().Get("Cache-Control") != "public, max-age=60" ||
+		!strings.Contains(w.Header().Get("Vary"), "Origin") {
 		t.Fatalf("lost host policy: %v", w.Header())
 	}
 }
+
 func TestNegotiationOrdinary(t *testing.T) {
 	files := fixture(t)
 	files[assetName+".br"] = &fstest.MapFile{Data: []byte("br bytes")}
@@ -166,22 +241,37 @@ func TestNegotiationOrdinary(t *testing.T) {
 		offer, encoding string
 		status          int
 	}{
-		{"br, gzip", "br", 200}, {"gzip, dcb;q=0.2", "gzip", 200}, {"*", "br", 200},
-		{"identity;q=1, dcb;q=0.1", "", 200}, {"identity;q=0, *;q=0", "", 406},
+		{"br, gzip", "br", 200},
+		{"gzip, dcb;q=0.2", "gzip", 200},
+		{"*", "br", 200},
+		{"identity;q=1, dcb;q=0.1", "", 200},
+		{"identity;q=0, *;q=0", "", 406},
 	} {
-		w := get(t, h, "GET", "/"+assetName, map[string]string{"Accept-Encoding": tc.offer, "Available-Dictionary": available})
+		w := get(t, h, "GET", "/"+assetName, map[string]string{
+			"Accept-Encoding":      tc.offer,
+			"Available-Dictionary": available,
+		})
 		if w.Code != tc.status || w.Header().Get("Content-Encoding") != tc.encoding {
 			t.Errorf("%q: %d, %q", tc.offer, w.Code, w.Header().Get("Content-Encoding"))
 		}
 	}
 }
+
 func TestRejectedManifest(t *testing.T) {
-	for _, path := range []string{"../outside", "/abs", "file\\name", "dir//file", "dictasset.json", "assets/a.dcz"} {
+	for _, path := range []string{
+		"../outside",
+		"/abs",
+		"file\\name",
+		"dir//file",
+		"dictasset.json",
+		"assets/a.dcz",
+	} {
 		files := fixture(t)
 		var m manifest
 		if err := json.Unmarshal(files["dictasset.json"].Data, &m); err != nil {
 			t.Fatal(err)
 		}
+
 		m.Assets[0].Path = path
 		files["dictasset.json"].Data = jsonBytes(t, m)
 		if _, err := Open(files, Options{}); err == nil {
@@ -189,9 +279,13 @@ func TestRejectedManifest(t *testing.T) {
 		}
 	}
 }
+
 func TestNonSeekableFS(t *testing.T) {
 	h := newHandler(t, streamFS{fixture(t)}, "")
-	w := get(t, h, "GET", "/"+assetName, map[string]string{"Available-Dictionary": available, "Accept-Encoding": "dcb"})
+	w := get(t, h, "GET", "/"+assetName, map[string]string{
+		"Available-Dictionary": available,
+		"Accept-Encoding":      "dcb",
+	})
 	if w.Code != 200 || w.Header().Get("Content-Encoding") != "dcb" {
 		t.Errorf("stream FS %d, %q", w.Code, w.Header().Get("Content-Encoding"))
 	}
@@ -205,6 +299,7 @@ func (s streamFS) Open(path string) (fs.File, error) {
 	if err != nil {
 		return nil, err
 	}
+
 	return streamFile{f}, nil
 }
 
@@ -215,11 +310,16 @@ func TestRepresentationPreconditions(t *testing.T) {
 	if w.Header().Get("Accept-Ranges") != "" {
 		t.Fatalf("advertised range on dictionary variant")
 	}
+
 	headers["If-Match"] = w.Header().Get("ETag")
 	w = get(t, h, "GET", "/"+assetName, headers)
-	if w.Code != 412 || w.Header().Get("Content-Length") != "" || w.Header().Get("Content-Encoding") != "" || w.Header().Get("Use-As-Dictionary") != "" {
+	if w.Code != 412 ||
+		w.Header().Get("Content-Length") != "" ||
+		w.Header().Get("Content-Encoding") != "" ||
+		w.Header().Get("Use-As-Dictionary") != "" {
 		t.Fatalf("invalid precondition response: %d %v", w.Code, w.Header())
 	}
+
 	delete(headers, "If-Match")
 	headers["Range"] = "bytes=999999-"
 	w = get(t, h, "GET", "/"+assetName, headers)
@@ -230,14 +330,22 @@ func TestRepresentationPreconditions(t *testing.T) {
 
 func TestPublicBaseAndEscaping(t *testing.T) {
 	files := fixture(t)
-	for _, mount := range []string{"//assets", "/a/../b", "/a/%2e%2e/b", "/a%", "relative"} {
+	for _, mount := range []string{
+		"//assets",
+		"/a/../b",
+		"/a/%2e%2e/b",
+		"/a%",
+		"relative",
+	} {
 		if _, err := Open(files, Options{PublicBase: mount}); err == nil {
 			t.Errorf("accepted public base %q", mount)
 		}
 	}
+
 	h := newHandler(t, files, "/site%20(a)+")
 	w := get(t, h, "GET", "/site%20(a)+/"+assetName, nil)
-	if got := w.Header().Get("Use-As-Dictionary"); got != `match="/site%20\\(a\\)\\+/assets/editor-*.js", match-dest=("script")` {
+	const wantRegistration = `match="/site%20\\(a\\)\\+/assets/editor-*.js", match-dest=("script")`
+	if got := w.Header().Get("Use-As-Dictionary"); got != wantRegistration {
 		t.Errorf("public pattern %q", got)
 	}
 }
@@ -247,17 +355,25 @@ func TestRouterStripsPublicPrefix(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(r.URL.Path))
 	})
+
 	h := http.StripPrefix("/console", index.Handler(next))
-	w := get(t, h, "GET", "/console/"+assetName, map[string]string{"Accept-Encoding": "dcz", "Available-Dictionary": available})
-	if w.Code != 200 || w.Header().Get("Content-Encoding") != "dcz" || w.Header().Get("Use-As-Dictionary") != `match="/console/assets/editor-*.js", match-dest=("script")` {
+	w := get(t, h, "GET", "/console/"+assetName, map[string]string{
+		"Accept-Encoding":      "dcz",
+		"Available-Dictionary": available,
+	})
+	if w.Code != 200 || w.Header().Get("Content-Encoding") != "dcz" ||
+		w.Header().Get("Use-As-Dictionary") != consoleRegistration {
 		t.Fatalf("lost registration or delta behind stripped mount: %d, %v", w.Code, w.Header())
 	}
+
 	if got := get(t, h, "GET", "/console/settings", nil).Body.String(); got != "/settings" {
 		t.Fatalf("fallback received %q", got)
 	}
+
 	if got := get(t, h, "GET", "/console/dictasset.json", nil).Code; got != 404 {
 		t.Fatalf("manifest status %d behind stripped mount", got)
 	}

@@ -2,3 +2,5 @@ node_modules/
 *.tgz
 .agent
 artifacts/
+tests/.parcel-*/
+tests/helpers/.build-*/

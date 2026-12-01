@@ -26,6 +26,7 @@ export async function writeNodeResponse(res, response) {
     res.end()
     return
   }
+
   await pipeline(Readable.fromWeb(response.body), res)
 }
 
@@ -34,13 +35,25 @@ export async function createNodeHandler(options) {
   return async function handle(req, res, next) {
     try {
       const response = await resolve(req, res.getHeaders())
-      if (response) return await writeNodeResponse(res, response)
-      if (next) return next()
+      if (response) {
+        return await writeNodeResponse(res, response)
+      }
+
+      if (next) {
+        return next()
+      }
+
       res.statusCode = 404
       res.end()
     } catch (error) {
-      if (next) return next(error)
-      if (res.headersSent) return res.destroy(error)
+      if (next) {
+        return next(error)
+      }
+
+      if (res.headersSent) {
+        return res.destroy(error)
+      }
+
       res.statusCode = 500
       res.end()
     }

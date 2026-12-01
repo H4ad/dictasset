@@ -7,7 +7,11 @@ import { farmResources } from './farm-resources.js'
 export default createUnplugin((options = {}) => {
   const build = (directory, root = process.cwd()) => {
     const output = options.outDir ?? directory
-    if (!output) throw new Error('dictasset requires a build output directory')
+
+    if (!output) {
+      throw new Error('dictasset requires a build output directory')
+    }
+
     return buildDictionaries({ ...options, outDir: resolve(root, output) })
   }
 
@@ -17,8 +21,14 @@ export default createUnplugin((options = {}) => {
 
   function afterEmit(compiler) {
     compiler.hooks.afterEmit.tapPromise('dictasset', async compilation => {
-      if (compilation.errors.length || compiler.options.mode === 'development') return
-      if (compiler.parentCompilation || compiler.options.externalsPresets?.node) return
+      if (compilation.errors.length || compiler.options.mode === 'development') {
+        return
+      }
+
+      if (compiler.parentCompilation || compiler.options.externalsPresets?.node) {
+        return
+      }
+
       await build(compiler.outputPath, compiler.context)
     })
   }
@@ -30,7 +40,10 @@ export default createUnplugin((options = {}) => {
       apply: 'build',
       applyToEnvironment: env => env.config.consumer === 'client',
       writeBundle(output) {
-        if (this.environment?.config.build.ssr) return
+        if (this.environment?.config.build.ssr) {
+          return
+        }
+
         return writeBundle(output)
       },
     },
@@ -41,9 +54,14 @@ export default createUnplugin((options = {}) => {
     rsbuild: {
       setup(api) {
         api.onAfterBuild(async ({ environments, stats }) => {
-          if (stats?.hasErrors()) return
+          if (stats?.hasErrors()) {
+            return
+          }
+
           for (const env of Object.values(environments)) {
-            if (env.config.output.target === 'web') await build(env.distPath)
+            if (env.config.output.target === 'web') {
+              await build(env.distPath)
+            }
           }
         })
       },
@@ -51,9 +69,16 @@ export default createUnplugin((options = {}) => {
     esbuild: {
       setup(ctx) {
         const config = ctx.initialOptions
+
         ctx.onEnd(async result => {
-          if (result.errors.length || config.platform === 'node') return
-          if (config.write === false) throw new Error('dictasset needs esbuild write: true')
+          if (result.errors.length || config.platform === 'node') {
+            return
+          }
+
+          if (config.write === false) {
+            throw new Error('dictasset needs esbuild write: true')
+          }
+
           await build(
             config.outdir ?? (config.outfile && dirname(config.outfile)),
             config.absWorkingDir,
@@ -64,7 +89,10 @@ export default createUnplugin((options = {}) => {
     bun: {
       setup(ctx) {
         ctx.onEnd(async result => {
-          if (result.success === false || ['node', 'bun'].includes(ctx.config.target)) return
+          if (result.success === false || ['node', 'bun'].includes(ctx.config.target)) {
+            return
+          }
+
           await build(ctx.config.outdir)
         })
       },

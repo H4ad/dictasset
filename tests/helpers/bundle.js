@@ -1,14 +1,17 @@
 import { appendFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { setTimeout } from 'node:timers/promises'
+import { promisify } from 'node:util'
 
 export async function bundleWith(tool, entry, outDir, filename, previous) {
   const plugin = (await import('dictasset/' + tool)).default({ previous })
   const root = dirname(entry)
   const output = { dir: outDir, entryFileNames: filename }
+
   if (tool === 'rollup' || tool === 'rolldown') {
     const api = await import(tool)
     const plugins = [plugin]
+
     if (tool === 'rollup') {
       plugins.unshift({
         name: 'async-footer',
@@ -18,6 +21,7 @@ export async function bundleWith(tool, entry, outDir, filename, previous) {
         },
       })
     }
+
     const bundle = await api[tool]({ input: entry, plugins })
     try {
       await bundle.write(output)
@@ -50,15 +54,14 @@ export async function bundleWith(tool, entry, outDir, filename, previous) {
       output: { path: outDir, filename },
       plugins: [plugin],
     })
+
     try {
-      await new Promise((ok, fail) =>
-        compiler.run((err, stats) => {
-          if (err || stats.hasErrors()) fail(err ?? Error(stats.toString('errors-only')))
-          else ok()
-        }),
-      )
+      const stats = await promisify(compiler.run).call(compiler)
+      if (stats.hasErrors()) {
+        throw new Error(stats.toString('errors-only'))
+      }
     } finally {
-      await new Promise((ok, fail) => compiler.close(err => (err ? fail(err) : ok())))
+      await promisify(compiler.close).call(compiler)
     }
   } else if (tool === 'rsbuild') {
     const { createRsbuild } = await import('@rsbuild/core')
@@ -75,6 +78,7 @@ export async function bundleWith(tool, entry, outDir, filename, previous) {
         plugins: [plugin],
       },
     })
+
     const result = await builder.build()
     await result.close()
   } else if (tool === 'bun') {
@@ -85,7 +89,10 @@ export async function bundleWith(tool, entry, outDir, filename, previous) {
       naming: filename,
       plugins: [plugin],
     })
-    if (!result.success) throw new AggregateError(result.logs)
+
+    if (!result.success) {
+      throw new AggregateError(result.logs)
+    }
   } else if (tool === 'farm') {
     const { build } = await import('@farmfe/core')
     await build({
@@ -106,4 +113,6 @@ export async function bundleWith(tool, entry, outDir, filename, previous) {
   }
 }
 
-if (process.argv[2]) await bundleWith(...JSON.parse(process.argv[2]))
+if (process.argv[2]) {
+  await bundleWith(...JSON.parse(process.argv[2]))
+}

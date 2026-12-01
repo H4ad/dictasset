@@ -9,6 +9,7 @@ export async function h3Middleware(options) {
       syncRepresentationHeaders(event.res.headers, response)
       return response
     }
+
     return next()
   }
 }

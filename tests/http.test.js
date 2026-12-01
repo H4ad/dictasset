@@ -21,7 +21,9 @@ import { h3Middleware } from '../src/http/h3.js'
 
 const path = 'assets/app-abcdefgh.js'
 const text =
-  'export const content = "' + Array.from({ length: 80 }, (_, i) => i * i + ',').join('') + '"'
+  'export const content = "' +
+  Array.from({ length: 80 }, (_, i) => i * i + ',').join('') +
+  '"'
 const digest = data => createHash('sha256').update(data).digest()
 const sha256 = digest(text).toString('hex')
 const prior = digest('cached release')
@@ -31,11 +33,16 @@ const bytes = Buffer.concat([
   prior,
   Buffer.from([1]),
 ])
+
 const dictionaryHeaders = {
   'accept-encoding': 'gzip, dcz',
   'available-dictionary': ':' + prior.toString('base64') + ':',
 }
-let root, options, fetchAsset
+
+let root
+let options
+let fetchAsset
+
 before(async () => {
   root = await mkdtemp(join(tmpdir(), 'dictasset-http-'))
   await mkdir(join(root, 'assets'))
@@ -66,6 +73,7 @@ before(async () => {
       }),
     ),
   ])
+
   options = {
     root,
     publicBase: '/ui/',
@@ -73,13 +81,17 @@ before(async () => {
   }
   fetchAsset = await createFetchHandler(options)
 })
+
 after(async () => {
-  if (root) await rm(root, { recursive: true, force: true })
+  if (root) {
+    await rm(root, { recursive: true, force: true })
+  }
 })
 
 function fetchRequest(headers, filename = path, method = 'GET') {
   return fetchAsset(new Request('http://localhost/ui/' + filename, { headers, method }))
 }
+
 test('cold clients receive the entire asset and learn the scope for a later release', async () => {
   const res = await fetchRequest({})
   assert.equal(await res.text(), text)
@@ -91,29 +103,41 @@ test('cold clients receive the entire asset and learn the scope for a later rele
   assert.match(res.headers.get('vary'), /x-tenant/)
   assert.match(res.headers.get('vary'), /available-dictionary/)
 })
+
 test('the exact dictionary hash and an explicit acceptable encoding select a framed variant', async () => {
   const res = await fetchRequest(dictionaryHeaders)
   assert.equal(res.headers.get('content-encoding'), 'dcz')
   assert.match(res.headers.get('content-type'), /javascript/)
   assert.equal(res.headers.get('content-length'), String(bytes.length))
   assert.deepEqual(Buffer.from(await res.arrayBuffer()), bytes)
+
   for (const value of ['*', 'dcz;q=0, gzip', 'dcz;q=0.1, gzip;q=0.9']) {
-    const ordinary = await fetchRequest({ ...dictionaryHeaders, 'accept-encoding': value })
+    const ordinary = await fetchRequest({
+      ...dictionaryHeaders,
+      'accept-encoding': value,
+    })
     assert.equal(ordinary.headers.get('content-encoding'), 'gzip')
     await ordinary.body.cancel()
   }
-  const wrong = await fetchRequest({ ...dictionaryHeaders, 'available-dictionary': ':wrong:' })
+
+  const wrong = await fetchRequest({
+    ...dictionaryHeaders,
+    'available-dictionary': ':wrong:',
+  })
   assert.equal(wrong.headers.get('content-encoding'), 'gzip')
   await wrong.body.cancel()
 })
+
 test('ranges, conditional requests and HEAD operate on the selected representation', async () => {
   const partial = await fetchRequest({ ...dictionaryHeaders, range: 'bytes=0-5' })
   assert.equal(partial.status, 206)
   assert.equal(partial.headers.get('use-as-dictionary'), null)
   assert.equal(await partial.text(), text.slice(0, 6))
+
   const head = await fetchRequest(dictionaryHeaders, path, 'HEAD')
   assert.equal(head.body, null)
   assert.equal(head.headers.get('content-encoding'), 'dcz')
+
   for (const headers of [{}, dictionaryHeaders]) {
     const full = await fetchRequest(headers, path, 'HEAD')
     const ranged = await fetchRequest({ ...headers, range: 'bytes=0-2' }, path, 'HEAD')
@@ -121,18 +145,26 @@ test('ranges, conditional requests and HEAD operate on the selected representati
     assert.equal(ranged.body, null)
     assert.deepEqual([...ranged.headers], [...full.headers])
   }
+
   const cached = await fetchRequest({
     ...dictionaryHeaders,
     'if-none-match': head.headers.get('etag'),
   })
   assert.equal(cached.status, 304)
   assert.equal(cached.body, null)
-  assert.equal((await fetchRequest({ 'accept-encoding': 'identity;q=0, *;q=0' })).status, 406)
+  assert.equal(
+    (await fetchRequest({ 'accept-encoding': 'identity;q=0, *;q=0' })).status,
+    406,
+  )
 })
+
 test('Fetch leaves unknown routes to the host, rejects private artifacts and unreadable cross-origin deltas', async () => {
   assert.equal(await fetchRequest({}, 'settings'), undefined)
-  for (const name of ['dictasset.json', '.dictasset/internal', variant, path + '.gz'])
+
+  for (const name of ['dictasset.json', '.dictasset/internal', variant, path + '.gz']) {
     assert.equal((await fetchRequest({}, name)).status, 404)
+  }
+
   const unsafe = await fetchRequest({
     ...dictionaryHeaders,
     origin: 'https://other.example',
@@ -143,6 +175,7 @@ test('Fetch leaves unknown routes to the host, rejects private artifacts and unr
   assert.equal(unsafe.headers.get('use-as-dictionary'), null)
   await unsafe.body.cancel()
 })
+
 test('empty negotiation errors discard asset metadata and keep Vary', async t => {
   const deployment = await mkdtemp(join(tmpdir(), 'dictasset-missing-'))
   t.after(() => rm(deployment, { recursive: true, force: true }))
@@ -162,6 +195,7 @@ test('empty negotiation errors discard asset metadata and keep Vary', async t =>
     'last-modified': new Date(0).toUTCString(),
     'use-as-dictionary': 'match="/*"',
   }
+
   for (const [encoding, status] of [
     ['*;q=0', 406],
     ['identity', 404],
@@ -172,11 +206,16 @@ test('empty negotiation errors discard asset metadata and keep Vary', async t =>
     const res = await handle(req, { ...existing, vary: 'x-host' })
     assert.equal(res.status, status)
     assert.equal(res.body, null)
-    for (const key of Object.keys(existing)) assert.equal(res.headers.get(key), null, key)
+
+    for (const key of Object.keys(existing)) {
+      assert.equal(res.headers.get(key), null, key)
+    }
+
     assert.match(res.headers.get('vary'), /accept-encoding/)
     assert.match(res.headers.get('vary'), /x-host/)
   }
 })
+
 test('refuses an asset whose symlink leaves the deployment root', async () => {
   const sandbox = await mkdtemp(join(tmpdir(), 'dictasset-link-'))
   try {
@@ -188,6 +227,7 @@ test('refuses an asset whose symlink leaves the deployment root', async () => {
         assets: [{ path: 'external.js', family: 'external', sha256, variants: [] }],
       }),
     )
+
     await assert.rejects(createFetchHandler({ root: sandbox }), /inaccessible/)
   } finally {
     await rm(sandbox, { recursive: true, force: true })
@@ -200,11 +240,16 @@ function nodeAPI(listener) {
     const res = await Shot.inject(
       (req, res) => {
         req._destroy = req._destroy.bind(req)
-        for (const name of ['writeHead', 'write', 'end']) res[name] = res[name].bind(res)
+
+        for (const name of ['writeHead', 'write', 'end']) {
+          res[name] = res[name].bind(res)
+        }
+
         listener(req, res)
       },
       { url: '/ui/' + name, method, headers: dictionaryHeaders },
     )
+
     return { code: res.statusCode, headers: res.headers, body: res.rawPayload }
   }
 }
@@ -215,10 +260,12 @@ async function verifyAdapter(send) {
   assert.equal(asset.headers['cache-control'], options.headers['cache-control'])
   assert.equal(asset.headers['content-encoding'], 'dcz')
   assert.deepEqual(asset.body, bytes)
+
   const head = await send(path, 'HEAD')
   assert.equal(head.body.length, 0)
   assert.equal(head.headers['content-length'], String(bytes.length))
   assert.equal(head.headers['content-encoding'], 'dcz')
+
   assert.equal((await send('dictasset.json')).code, 404)
   assert.equal((await send('application')).body.toString(), 'fallback')
 }
@@ -226,55 +273,73 @@ async function verifyAdapter(send) {
 test('Node, Express with a mount, Koa and H3 delegate unlisted paths', async () => {
   const plain = await createNodeHandler(options)
   await verifyAdapter(nodeAPI((req, res) => plain(req, res, () => res.end('fallback'))))
+
   const app = express()
   app.use('/ui', await expressMiddleware(options))
   app.use((_req, res) => res.send('fallback'))
   await verifyAdapter(nodeAPI(app))
+
   const koa = new Koa()
   koa.use(await koaMiddleware(options))
   koa.use(ctx => {
     ctx.body = 'fallback'
   })
   await verifyAdapter(nodeAPI(koa.callback()))
+
   const h3 = createApp()
   h3.use(eventHandler(await h3Middleware(options)))
   h3.use(eventHandler(() => 'fallback'))
   await verifyAdapter(nodeAPI(toNodeListener(h3)))
 })
+
 test('Fastify plugin handles assets within registration scope and permits other routes', async t => {
   const app = Fastify()
   t.after(() => app.close())
   await app.register(fastifyPlugin, options)
   app.get('/ui/application', () => 'fallback')
+
   await verifyAdapter(async (name, method = 'GET') => {
-    const res = await app.inject({ url: '/ui/' + name, method, headers: dictionaryHeaders })
+    const res = await app.inject({
+      url: '/ui/' + name,
+      method,
+      headers: dictionaryHeaders,
+    })
     return { code: res.statusCode, headers: res.headers, body: res.rawPayload }
   })
 })
+
 test('Fastify keeps an access denial for a manifest URL', async t => {
   const app = Fastify()
   t.after(() => app.close())
   await app.register(fastifyPlugin, options)
   app.get('/ui/' + path, (_, reply) => reply.code(403).send('access denied'))
+
   const res = await app.inject({ url: '/ui/' + path, headers: dictionaryHeaders })
   assert.equal(res.statusCode, 403)
   assert.equal(res.payload, 'access denied')
 })
+
 test('Fastify sends each upstream cookie once on assets and fallback routes', async t => {
   const app = Fastify()
   t.after(() => app.close())
+
   const cookies = ['first=1; Path=/', 'second=2; Path=/']
   app.addHook('onRequest', async (_request, reply) => {
-    for (const cookie of cookies) reply.header('set-cookie', cookie)
+    for (const cookie of cookies) {
+      reply.header('set-cookie', cookie)
+    }
   })
+
   await app.register(fastifyPlugin, options)
   app.get('/ui/application', () => 'fallback')
+
   for (const name of [path, 'application']) {
     const res = await app.inject('/ui/' + name)
     assert.equal(res.statusCode, 200)
     assert.deepEqual(res.headers['set-cookie'], cookies)
   }
 })
+
 test('Hono middleware delegates ordinary routes and returns the selected bytes', async () => {
   const app = new Hono()
   app.use('/ui/*', async (ctx, next) => {
@@ -283,12 +348,14 @@ test('Hono middleware delegates ordinary routes and returns the selected bytes',
   })
   app.use('/ui/*', await honoMiddleware(options))
   app.get('/ui/application', ctx => ctx.text('fallback'))
+
   await verifyAdapter(async (name, method = 'GET') => {
     const res = await app.request('/ui/' + name, { method, headers: dictionaryHeaders })
     if (name === path) {
       assert.match(res.headers.get('vary'), /x-from-host/)
       assert.match(res.headers.get('vary'), /available-dictionary/)
     }
+
     return {
       code: res.status,
       headers: Object.fromEntries(res.headers),
@@ -300,11 +367,15 @@ test('Hono middleware delegates ordinary routes and returns the selected bytes',
 test('H3 v2 uses the Fetch-based middleware lifecycle', async () => {
   const { H3 } = await import('h3-v2')
   const { h3Middleware: middleware } = await import('../src/http/h3-v2.js')
-  const app = new H3().use(await middleware(options)).get('/ui/application', () => 'fallback')
+  const app = new H3()
+    .use(await middleware(options))
+    .get('/ui/application', () => 'fallback')
+
   await verifyAdapter(async (name, method = 'GET') => {
     const response = await app.fetch(
       new Request('http://localhost/ui/' + name, { method, headers: dictionaryHeaders }),
     )
+
     return {
       code: response.status,
       headers: Object.fromEntries(response.headers),
@@ -318,6 +389,7 @@ test('Hapi serves manifest assets and leaves application routes to their handler
   const { hapiPlugin } = await import('../src/http/hapi.js')
   const app = Hapi.server()
   t.after(() => app.stop())
+
   await app.register({ plugin: hapiPlugin, options })
   app.route({ method: 'GET', path: '/ui/application', handler: () => 'fallback' })
   app.route({
@@ -326,14 +398,20 @@ test('Hapi serves manifest assets and leaves application routes to their handler
     handler: (request, toolkit) =>
       request.headers['x-deny'] ? toolkit.response('access denied').code(403) : 'asset',
   })
+
   const denied = await app.inject({
     url: '/ui/' + path,
     headers: { ...dictionaryHeaders, 'x-deny': '1' },
   })
   assert.equal(denied.statusCode, 403)
   assert.equal(denied.payload, 'access denied')
+
   await verifyAdapter(async (name, method = 'GET') => {
-    const res = await app.inject({ url: '/ui/' + name, method, headers: dictionaryHeaders })
+    const res = await app.inject({
+      url: '/ui/' + name,
+      method,
+      headers: dictionaryHeaders,
+    })
     return { code: res.statusCode, headers: res.headers, body: res.rawPayload }
   })
 })
@@ -343,12 +421,17 @@ test('Hapi removes stale raw response headers after negotiation fails', async t 
   const { hapiPlugin } = await import('../src/http/hapi.js')
   const app = Hapi.server()
   t.after(() => app.stop())
+
   app.ext('onRequest', (request, toolkit) => {
     request.raw.res.setHeader('content-encoding', 'gzip')
     return toolkit.continue
   })
   await app.register({ plugin: hapiPlugin, options })
-  const res = await app.inject({ url: '/ui/' + path, headers: { 'accept-encoding': '*;q=0' } })
+
+  const res = await app.inject({
+    url: '/ui/' + path,
+    headers: { 'accept-encoding': '*;q=0' },
+  })
   assert.equal(res.statusCode, 406)
   assert.equal(res.headers['content-encoding'], undefined)
 })
@@ -359,6 +442,7 @@ test('Hapi can select an asset when the host has no matching route', async t => 
   const app = Hapi.server()
   t.after(() => app.stop())
   await app.register({ plugin: hapiPlugin, options })
+
   const res = await app.inject({ url: '/ui/' + path, headers: dictionaryHeaders })
   assert.equal(res.statusCode, 200)
   assert.deepEqual(res.rawPayload, bytes)
@@ -369,6 +453,7 @@ test('requestBase serves stripped request paths and advertises the browser-visib
   const app = express()
   app.use('/ui', await expressMiddleware(split))
   app.use((req, res) => res.send(req.url))
+
   const send = nodeAPI(app)
   const response = await send(path)
   assert.deepEqual(response.body, bytes)
@@ -377,10 +462,14 @@ test('requestBase serves stripped request paths and advertises the browser-visib
     'match="/ui/assets/app-*.js", match-dest=("script")',
   )
   assert.equal((await send('dictasset.json')).code, 404)
+
   const fetchHandler = await createFetchHandler(split)
   const req = new Request('http://localhost/' + path, { headers: dictionaryHeaders })
   const external = await fetchHandler(req)
-  assert.equal(external.headers.get('use-as-dictionary'), response.headers['use-as-dictionary'])
+  assert.equal(
+    external.headers.get('use-as-dictionary'),
+    response.headers['use-as-dictionary'],
+  )
   assert.deepEqual(Buffer.from(await external.arrayBuffer()), bytes)
   assert.equal(await fetchHandler(new Request('http://localhost/ui/' + path)), undefined)
 })

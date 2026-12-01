@@ -50,6 +50,7 @@ runWebpack({ plugins: [webpack(options)] })
 runRspack({ plugins: [rspack(options)] })
 bun(options)
 parcelReporter(options)
+
 const assets = { root: 'dist', publicBase: '/ui/' }
 createServer(await createNodeHandler(assets))
 express().use(await expressMiddleware(assets))
@@ -60,13 +61,18 @@ hapi.server().register({ plugin: hapiPlugin, options: assets })
 createApp().use(await h3Middleware(assets))
 new H3().use(await h3v2(assets))
 new Elysia().get('/ui/*', await elysiaHandler(assets))
+
 declare const app: INestApplication
 await installNestAssets(app, assets)
+
 const handle = await createFetchHandler(assets)
 await handle(new Request('https://example.com/ui/app.js'))
+
 const manifest = await buildDictionaries({
   outDir: 'out',
   identify: path =>
-    path.endsWith('.css') ? { family: 'styles', match: '*.css', destination: 'style' } : null,
+    path.endsWith('.css')
+      ? { family: 'styles', match: '*.css', destination: 'style' }
+      : null,
 })
 manifest.assets[0]?.variants.map(v => v.dictionary)

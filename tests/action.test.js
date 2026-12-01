@@ -15,21 +15,25 @@ const setup = fileURLToPath(new URL('../action/setup-codecs.sh', import.meta.url
 async function fixture(t) {
   const workspace = await mkdtemp(join(tmpdir(), 'dictasset-action-test-'))
   t.after(() => rm(workspace, { recursive: true, force: true }))
+
   const bin = join(workspace, 'bin')
   const old = join(workspace, 'old build')
   const out = join(workspace, 'current')
   const scratch = join(workspace, 'temp')
   await Promise.all([bin, old, out, scratch].map(path => mkdir(path)))
+
   const bytes = Array.from({ length: 300 }, (_, i) =>
     createHash('sha256').update(String(i)).digest('hex'),
   ).join('\n')
   await writeFile(join(old, 'app-12345678.js'), bytes)
   await writeFile(join(out, 'app-ABCDEFGH.js'), bytes + '!')
+
   const env = {
     PATH: bin + ':' + process.env.PATH,
     DICTASSET_OUT_DIR: 'current',
     RUNNER_TEMP: scratch,
   }
+
   return {
     bin,
     old,
@@ -49,38 +53,49 @@ async function executable(path, text) {
 }
 
 test('release action seeds, upgrades from local history, and safely retries', async t => {
-  const f = await fixture(t)
-  await f.run()
-  const first = await f.manifest()
+  const action = await fixture(t)
+
+  await action.run()
+  const first = await action.manifest()
   assert.ok(first.assets[0].registration)
   assert.equal(first.assets[0].variants.length, 0)
-  const env = { DICTASSET_PREVIOUS: 'old build\nmissing', DICTASSET_REPORT: 'report.json' }
-  await f.run(env)
-  const second = await f.manifest()
-  assert.ok(JSON.parse(await readFile(join(f.workspace, 'report.json'))).variantBytes > 0)
+
+  const env = {
+    DICTASSET_PREVIOUS: 'old build\nmissing',
+    DICTASSET_REPORT: 'report.json',
+  }
+  await action.run(env)
+  const second = await action.manifest()
+  assert.ok(
+    JSON.parse(await readFile(join(action.workspace, 'report.json'))).variantBytes > 0,
+  )
   assert.deepEqual(
     second.assets[0].variants.map(v => v.encoding),
     ['dcb', 'dcz'],
   )
-  await f.run(env)
-  assert.deepEqual(await f.manifest(), second)
-  assert.deepEqual(await readdir(f.scratch), [])
-  await writeFile(join(f.old, 'dictasset.json'), 'invalid')
-  await assert.rejects(f.run(env))
-  assert.deepEqual(await f.manifest(), second)
+
+  await action.run(env)
+  assert.deepEqual(await action.manifest(), second)
+  assert.deepEqual(await readdir(action.scratch), [])
+
+  await writeFile(join(action.old, 'dictasset.json'), 'invalid')
+  await assert.rejects(action.run(env))
+  assert.deepEqual(await action.manifest(), second)
 })
 
 test('release action chooses older stable tags and skips missing images, cleaning every created container', async t => {
-  const f = await fixture(t)
-  const log = join(f.workspace, 'docker-log')
+  const action = await fixture(t)
+  const log = join(action.workspace, 'docker-log')
+
   await executable(
-    join(f.bin, 'git'),
+    join(action.bin, 'git'),
     `#!/bin/sh
 printf '%s\\n' v1.2.9 v1.1.0 v1.3.0-rc.1 v1.10.0 v9.0.0 v2.0.0 v1.11.0
 `,
   )
+
   await executable(
-    join(f.bin, 'docker'),
+    join(action.bin, 'docker'),
     `#!/bin/sh
 echo "$*" >> "$DOCKER_TEST_LOG"
 case "$1" in
@@ -101,22 +116,25 @@ case "$1" in
 esac
 `,
   )
-  await f.run({
+
+  await action.run({
     DOCKER_TEST_LOG: log,
-    OLD_RELEASE: f.old,
+    OLD_RELEASE: action.old,
     DICTASSET_PREVIOUS_IMAGES: 'example/ui:copy-failure',
     DICTASSET_IMAGE: 'example/ui',
     DICTASSET_IMAGE_PATH: '/etc/example/web',
     DICTASSET_RELEASE_TAG: 'v2.0.0-rc.1',
   })
-  assert.equal((await f.manifest()).assets[0].variants.length, 2)
+
+  assert.equal((await action.manifest()).assets[0].variants.length, 2)
+
   const calls = await readFile(log, 'utf8')
   assert.match(calls, /example\/ui:v1\.11\.0/)
   assert.match(calls, /example\/ui:v1\.10\.0/)
   assert.doesNotMatch(calls, /example\/ui:v1\.2\.9|example\/ui:v2\.0\.0/)
   assert.match(calls, /rm .*aaaaaaaaaaaa/)
   assert.match(calls, /rm .*bbbbbbbbbbbb/)
-  assert.deepEqual(await readdir(f.scratch), [])
+  assert.deepEqual(await readdir(action.scratch), [])
 })
 
 test('action probes real Zstandard and dictionary-enabled Brotli codecs', async () => {
@@ -124,11 +142,14 @@ test('action probes real Zstandard and dictionary-enabled Brotli codecs', async 
 })
 
 test('breaks a release if a dictionary encoder cannot reconstruct the new asset', async t => {
-  const f = await fixture(t)
-  await f.run()
-  const before = await f.manifest()
-  await executable(join(f.bin, 'brotli'), '#!/bin/sh\nprintf wrong')
-  await assert.rejects(f.run({ DICTASSET_PREVIOUS: f.old, DICTASSET_ENCODINGS: 'dcb' }))
-  assert.deepEqual(await f.manifest(), before)
-  assert.deepEqual(await readdir(f.scratch), [])
+  const action = await fixture(t)
+  await action.run()
+  const before = await action.manifest()
+
+  await executable(join(action.bin, 'brotli'), '#!/bin/sh\nprintf wrong')
+  await assert.rejects(
+    action.run({ DICTASSET_PREVIOUS: action.old, DICTASSET_ENCODINGS: 'dcb' }),
+  )
+  assert.deepEqual(await action.manifest(), before)
+  assert.deepEqual(await readdir(action.scratch), [])
 })

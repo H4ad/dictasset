@@ -6,13 +6,18 @@ import { basename, dirname, join, relative, resolve, sep } from 'node:path'
 export async function reportWriter(file, releases) {
   const directory = await realpath(dirname(resolve(file)))
   const output = join(directory, basename(file))
+
   for (const release of releases) {
     const name = relative(await realpath(release), output)
-    if (name !== '..' && !name.startsWith('..' + sep))
+
+    if (name !== '..' && !name.startsWith('..' + sep)) {
       throw new Error('Place the report outside the release directories')
+    }
   }
+
   return async report => {
     const stage = await mkdtemp(join(directory, '.dictasset-report-'))
+
     try {
       const temporary = join(stage, 'report')
       await writeFile(temporary, JSON.stringify(report, null, 2) + '\n')

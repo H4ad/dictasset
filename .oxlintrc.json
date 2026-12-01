@@ -2,5 +2,13 @@
   "$schema": "./node_modules/oxlint/configuration_schema.json",
   "categories": {
     "correctness": "error"
+  },
+  "jsPlugins": ["@stylistic/eslint-plugin"],
+  "rules": {
+    "curly": ["error", "all"],
+    "@stylistic/padding-line-between-statements": [
+      "error",
+      { "blankLine": "always", "prev": "if", "next": "*" }
+    ]
   }
 }

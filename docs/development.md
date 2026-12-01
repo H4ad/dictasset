@@ -9,7 +9,7 @@ pnpm lint
 pnpm check
 ```
 
-`pnpm fmt:check` checks JavaScript, TypeScript and Go formatting. Run `pnpm fmt` to apply the formatters. Lint runs Oxlint and `go vet`. The main check runs TypeScript and the Node test suite, including builds, bundlers, HTTP adapters and release action tests.
+`pnpm fmt` formats JavaScript, TypeScript, project configuration and Go. Use `pnpm fmt:check` for a read-only check. Oxlint enforces braces and blank lines after conditionals, and `pnpm lint` also runs `go vet`. The main check runs TypeScript and the Node test suite, including builds, bundlers, HTTP adapters and release action tests.
 
 ## Check package consumers and release upgrades
 

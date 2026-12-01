@@ -2,10 +2,12 @@
 
 dictasset implements Compression Dictionary Transport for versioned JavaScript and CSS. It uses assets from your last deployment as compression dictionaries for the next release, so returning browsers can download smaller updates. [RFC 9842](https://www.rfc-editor.org/rfc/rfc9842.html)
 
+## Build and serve
+
 - **Build** with the standalone CLI or integrate with Vite, Rollup, Rolldown, webpack, Rspack, Rsbuild, esbuild, Bun, Farm, or Parcel. [CLI guide](docs/building.md) · [Bundler integrations](docs/bundlers.md)
 - **Serve** with Node HTTP, Fetch, Express, Connect, Fastify, Koa, Hono, H3 (v1 and v2), Hapi, NestJS, Elysia, or Go’s `net/http`. [JavaScript adapters](docs/serving.md) · [Go middleware](packages/go/README.md)
 
-## Add one step after your build
+### Build with the CLI
 
 Start in a frontend project whose production build writes hashed assets to `dist`. The CLI needs Node 22.14 or later. For upgrades with both default encodings, install the Brotli CLI (1.1+ with dictionary support) and Zstandard CLI (1.5+) on the build machine. [Build requirements](docs/building.md)
 
@@ -31,7 +33,7 @@ pnpm exec dictasset build ./dist --previous ./releases/v1 \
   --report ./reports/upgrade.json
 ```
 
-## Use the Vite plugin
+### Build with Vite
 
 For a Vite app, add the plugin to your existing Vite config. It runs the dictionary build after Vite writes the production assets, so you can skip the separate CLI step.
 

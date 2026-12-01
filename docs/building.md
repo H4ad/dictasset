@@ -1,38 +1,97 @@
 # Build a release
 
-Run dictasset after your frontend build has finished minifying, naming and precompressing its public assets. It reads the exact bytes you plan to deploy. Use Node 22.14 or later. For builds that encode upgrades, install `zstd` 1.5+ for `dcz` and `brotli` 1.1+ with dictionary support for `dcb`, according to the encodings you select.
+Run the commands below from your frontend project's root. Your frontend build creates `dist/`. The `--out` flag tells dictasset which **existing directory** to scan and where to write its manifest and compressed variants. You can use any directory name.
+
+Use Node 22.14 or later. To build upgrades with the default encodings, install the `brotli` CLI (1.1+ with dictionary support) for `dcb` and the `zstd` CLI (1.5+) for `dcz`. A first build with empty history needs neither encoder.
 
 ## First release
 
-Install dictasset and point it at the completed build directory. These examples use a release archive under `/srv/releases`.
+Install dictasset and run your project's production build. This example assumes `pnpm run build` runs your frontend bundler.
 
 ```sh
 pnpm add dictasset
-pnpm exec dictasset build --out /srv/releases/v1
+pnpm run build
 ```
 
-The builder writes `dictasset.json` in the build root. On this first run, the manifest records which assets the server can advertise as dictionaries. The variant lists are empty and the builder needs no encoder. Deploy the directory and keep a copy of its manifest and original, uncompressed assets for the next build.
+Before running dictasset, the finished frontend build might contain these files.
+
+```text
+dist/
+├── index.html
+└── assets/
+    ├── editor-a1b2c3d4.js
+    └── editor-a1b2c3d4.js.gz
+```
+
+The input is the finished, uncompressed JavaScript or CSS, with its deployed filename. In `editor-a1b2c3d4.js`, the bundler keeps the name `editor` across releases and changes the eight-character hash when the contents change. The builder scans subdirectories, so `assets/` is just an example. For other naming schemes, see [Match custom filenames](#match-custom-filenames).
+
+If you also ship ordinary `.gz` or `.br` files, generate them first and keep them beside the original. Other public files such as `index.html` can stay in the same tree.
+
+```sh
+pnpm exec dictasset build --out ./dist
+```
+
+This adds `dist/dictasset.json`. A script such as `editor-a1b2c3d4.js` can register as a dictionary if it is at least 8192 bytes and its filename pattern matches just that file. Its variant list is empty on the first build.
+
+Deploy `dist/` and keep the exact files you deployed. To save this first release locally, copy the whole directory to a new snapshot directory.
+
+```sh
+mkdir -p releases
+cp -R dist releases/v1
+```
 
 ## Build an upgrade
 
-Build the next frontend release in a separate directory. Supply each previously deployed build you'd like to support with its own `--previous` flag.
+After changing your app, run `pnpm run build` again to produce a clean `dist/`. Just before the second dictasset build, the two inputs look like the example below.
 
-```sh
-pnpm exec dictasset build --out /srv/releases/v2 --previous /srv/releases/v1 \
-  --report /tmp/dictasset-v2.json
+```text
+.
+├── dist/                         current frontend build
+│   ├── index.html
+│   └── assets/
+│       ├── editor-b2c3d4e5.js
+│       └── editor-b2c3d4e5.js.gz
+└── releases/v1/                  copy of the first deployment
+    ├── dictasset.json
+    ├── index.html
+    └── assets/
+        ├── editor-a1b2c3d4.js
+        └── editor-a1b2c3d4.js.gz
 ```
 
-For each changed asset, dictasset looks for earlier versions in the same family whose registration matches the current URL and destination. For example, a visitor who loaded `editor-abcdefgh.js` can use those bytes as a dictionary for `editor-ABCDEFGH.js`. The builder decodes each retained variant with the original dictionary and compares the result byte for byte with the current asset.
+Point `--previous` at the directory that contains the old manifest and original assets. Both builds have an `assets/editor-*.js` file, so dictasset can use the old script's bytes to compress the new script. To include more deployments, pass `--previous` once per snapshot.
 
-The manifest lists each retained variant's path, encoding, byte size and dictionary SHA-256. The variant files sit beside the original asset. Deploy the whole output directory as a unit, then open a new server handler for it. See [Serve a release](serving.md).
+```sh
+mkdir -p reports
+pnpm exec dictasset build --out ./dist --previous ./releases/v1 \
+  --report ./reports/dictasset-build.json
+```
 
-Keep history directories separate from the current build, including its parents and children. If a prior release has a manifest, its registration determines which files qualify. A changed or missing registered file fails the build. For a legacy release without a manifest, dictasset infers which files qualified using the current naming and size rules. Use this only when those rules match the dictionaries the old server advertised.
+If both encodings meet the savings threshold, the current build and report now look like this. In each variant filename, `<old-sha256>` stands for the full 64-character SHA-256 digest of the **old uncompressed script**.
+
+```text
+.
+├── dist/                         deploy this whole directory
+│   ├── dictasset.json
+│   ├── index.html
+│   └── assets/
+│       ├── editor-b2c3d4e5.js
+│       ├── editor-b2c3d4e5.js.gz
+│       ├── editor-b2c3d4e5.js.<old-sha256>.dcb
+│       └── editor-b2c3d4e5.js.<old-sha256>.dcz
+└── reports/
+    └── dictasset-build.json      optional build diagnostics
+```
+
+Each manifest entry gives the exact variant path, size, encoding and dictionary digest. The optional `reports/dictasset-build.json` explains what the builder kept or skipped. Deploy the whole `dist/` directory, including the original files, and open a new server handler for it. [Serve a release](serving.md)
+
+The builder reads history in place. Keep each snapshot outside the current build and use a new snapshot directory for each release. A missing or changed registered asset fails verification. For older releases without a manifest, the builder applies the current naming and size rules to the historical files. Use that fallback only when those rules match what the old server advertised.
 
 ## CLI and JavaScript options
 
 | CLI flag | JavaScript option | Default | Effect |
 | --- | --- | --- | --- |
-| `--out` | `outDir` | Required | Directory containing the finished assets. |
+| `--out` | `outDir` | Required | Existing frontend build directory. The builder reads the finished assets and writes its manifest and variants here. |
 | `--previous` | `previous` | Empty list | One prior release directory per flag, or an array in JavaScript. |
 | `--encodings` | `encodings` | Both codecs | Comma-separated list such as `dcz,dcb`, or an array in JavaScript. |
 | `--min-size` | `minSize` | `8192` | Minimum uncompressed bytes to advertise an asset as a future dictionary. A smaller current asset can still receive a variant. |
@@ -48,8 +107,8 @@ Use the JavaScript API when a release script already knows which builds to resto
 import { buildDictionaries } from 'dictasset'
 
 const manifest = await buildDictionaries({
-  outDir: '/srv/releases/v3',
-  previous: ['/srv/releases/v2', '/srv/releases/v1'],
+  outDir: './dist',
+  previous: ['./releases/v1'],
   onReport(report) {
     console.log('Bytes added to this release:', report.totalBytes)
   },
@@ -69,8 +128,8 @@ If your build uses another convention, supply `identify` in JavaScript. The exam
 import { buildDictionaries } from 'dictasset'
 
 await buildDictionaries({
-  outDir: '/srv/releases/v2',
-  previous: ['/srv/releases/v1'],
+  outDir: './dist',
+  previous: ['./releases/v1'],
   identify(path) {
     if (/^chunks\/editor\.release\d+\.mjs$/.test(path)) {
       return { family: 'editor-module', match: 'chunks/editor.release*.mjs', destination: 'script' }

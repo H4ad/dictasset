@@ -7,13 +7,31 @@ const usage = `Usage: dictasset build --out <directory> [--previous <directory>]
        [--min-size <bytes>] [--min-savings <fraction>]
        [--encodings dcz,dcb] [--concurrency <count>] [--report <file>]`
 
+const help = `${usage}
+
+Run your frontend build first. Example files under the project root:
+
+  dist/                         --out: current frontend output
+    assets/editor-b2c3d4e5.js   original, uncompressed asset
+  releases/v1/                  --previous: saved copy of a deployed build
+    dictasset.json              manifest from that build
+    assets/editor-a1b2c3d4.js   original bytes served by that release
+  reports/                      existing directory for the optional report
+
+First release:  dictasset build --out dist
+Later release:  dictasset build --out dist --previous releases/v1 --report reports/dictasset-build.json
+
+The builder scans --out recursively and writes dictasset.json in that directory.
+Retained variants sit beside the current asset as <asset>.<old-sha256>.dcb or
+<asset>.<old-sha256>.dcz. The optional report goes outside both release trees.`
+
 async function main([command, ...args]) {
   if (
     command === '--help' ||
     command === '-h' ||
     (command === 'build' && args.includes('--help'))
   ) {
-    console.log(usage)
+    console.log(help)
     return
   }
   if (command !== 'build') throw new Error(usage)

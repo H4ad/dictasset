@@ -6,12 +6,12 @@ Install `dictasset` in the project that builds your frontend (`pnpm add -D dicta
 
 ## What to set `PREVIOUS_BUILD` to
 
-`PREVIOUS_BUILD` is an optional environment variable used by the example bundler configs. Set it to the path on the build machine where you unpacked the **previously deployed frontend build**. For example, if the old manifest is `/srv/releases/v1/dist/dictasset.json`, use `/srv/releases/v1/dist`. That directory should also contain the original, uncompressed JS and CSS files at their deployed paths. dictasset reads those bytes to compress the new release.
+`PREVIOUS_BUILD` is an optional environment variable used by the example bundler configs. Set it to the path on the build machine where you unpacked the **previously deployed frontend build**. For example, if the old manifest is `./releases/v1/dictasset.json`, use `./releases/v1`. That directory should also contain the original, uncompressed JS and CSS files at their deployed paths. dictasset reads those bytes to compress the new release.
 
 On the **first release**, leave the variable unset. The config passes `previous: []`, and the build creates a manifest that lets browsers register eligible assets. Keep a copy of the output you deploy. On the **next release**, restore that copy outside the new output directory and set the variable when you run the build.
 
 ```sh
-PREVIOUS_BUILD=/srv/releases/v1/dist pnpm exec vite build
+PREVIOUS_BUILD=./releases/v1 pnpm exec vite build
 ```
 
 Your bundler config chooses the variable name. The examples read `process.env.PREVIOUS_BUILD` and pass the directory to dictasset through its `previous` option. You can also pass a path directly or supply several directories in that array. The CLI accepts `--previous`, and the GitHub Action accepts a `previous` input. [Build options](building.md) · [Restoring history in GitHub Actions](action.md)

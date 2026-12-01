@@ -8,7 +8,8 @@ export async function createNodeResolver(options) {
   return (req, headers) => {
     // Frameworks may preserve the external URL while exposing a stripped URL
     // to mounted middleware. An explicit requestBase describes the latter.
-    const target = (options.requestBase === undefined ? req.originalUrl : undefined) ?? req.url ?? '/'
+    const target =
+      (options.requestBase === undefined ? req.originalUrl : undefined) ?? req.url ?? '/'
     const url = 'http://localhost' + (target.startsWith('/') ? target : '/')
     return resolve(url, req.method, new Headers(req.headers), headers)
   }
@@ -16,7 +17,11 @@ export async function createNodeResolver(options) {
 
 export async function writeNodeResponse(res, response) {
   res.statusCode = response.status
-  copyHeaders(response, (key, value) => res.setHeader(key, value), key => res.removeHeader(key))
+  copyHeaders(
+    response,
+    (key, value) => res.setHeader(key, value),
+    key => res.removeHeader(key),
+  )
   if (!response.body) {
     res.end()
     return

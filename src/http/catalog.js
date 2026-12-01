@@ -8,7 +8,12 @@ const magics = {
 }
 
 export function isInternal(name) {
-  return name === 'dictasset.json' || name === '.dictasset' || name.startsWith('.dictasset/') || /\.(?:dcb|dcz)$/i.test(name)
+  return (
+    name === 'dictasset.json' ||
+    name === '.dictasset' ||
+    name.startsWith('.dictasset/') ||
+    /\.(?:dcb|dcz)$/i.test(name)
+  )
 }
 
 async function publicFile(root, name) {
@@ -18,7 +23,15 @@ async function publicFile(root, name) {
     const local = relative(root, file)
     if (!local || isAbsolute(local) || local === '..' || local.startsWith('..' + sep)) return
     const info = await stat(file)
-    if (info.isFile()) return { file, size: info.size, modified: info.mtime, mtimeMs: info.mtimeMs, ino: info.ino, dev: info.dev }
+    if (info.isFile())
+      return {
+        file,
+        size: info.size,
+        modified: info.mtime,
+        mtimeMs: info.mtimeMs,
+        ino: info.ino,
+        dev: info.dev,
+      }
   } catch (error) {
     if (error.code !== 'ENOENT' && error.code !== 'ENOTDIR') throw error
   }
@@ -33,7 +46,8 @@ async function deltaFile(root, variant) {
   try {
     const buffer = Buffer.alloc(prefix.length)
     const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0)
-    if (bytesRead === prefix.length && buffer.equals(prefix)) return { ...file, encoding, dictionary }
+    if (bytesRead === prefix.length && buffer.equals(prefix))
+      return { ...file, encoding, dictionary }
   } finally {
     await handle.close()
   }
@@ -56,7 +70,11 @@ function mountPath(value, name) {
   }
   if (value === '/') return '/'
   const parts = value.replace(/\/$/, '').slice(1).split('/').map(decodeURIComponent)
-  if (parts.some(part => !part || part === '.' || part === '..' || /[/*?#\\\x00-\x1f\x7f]/.test(part))) {
+  // oxlint-disable-next-line no-control-regex -- Reject ASCII controls in decoded URL segments.
+  const invalidSegmentCharacter = /[/*?#\\\x00-\x1f\x7f]/
+  if (
+    parts.some(part => !part || part === '.' || part === '..' || invalidSegmentCharacter.test(part))
+  ) {
     throw new TypeError('Invalid ' + name)
   }
   const url = new URL('https://example.invalid')
@@ -79,7 +97,10 @@ export async function loadCatalog({ root, publicBase = '/', requestBase = public
     const identity = await publicFile(dir, path)
     if (!identity) throw new Error('Missing or inaccessible public asset: ' + path)
     const ordinary = [{ ...identity, encoding: 'identity' }]
-    for (const [extension, encoding] of [['br', 'br'], ['gz', 'gzip']]) {
+    for (const [extension, encoding] of [
+      ['br', 'br'],
+      ['gz', 'gzip'],
+    ]) {
       const name = path + '.' + extension
       internal.add(name)
       const file = await publicFile(dir, name)
@@ -90,7 +111,13 @@ export async function loadCatalog({ root, publicBase = '/', requestBase = public
       const file = await deltaFile(dir, variant)
       if (file) deltas.push(file)
     }
-    assets.set(path, { path, sha256, ordinary, deltas, registration: advertisement(registrationBase, registration) })
+    assets.set(path, {
+      path,
+      sha256,
+      ordinary,
+      deltas,
+      registration: advertisement(registrationBase, registration),
+    })
   }
   return { assets, internal, base }
 }

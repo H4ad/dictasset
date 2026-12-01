@@ -131,6 +131,8 @@ npx compdict@0.1.1 validate "$CURRENT_URL" --dictionary "$PREVIOUS_URL" \
 
 The included GitHub Action accepts previous build directories or extracts the web directory from historical container images. It verifies the native tools, runs the builder, and exposes the resulting manifest path. An unavailable historical image allows a seed-only release. Invalid history or failed decoding fails the build. [Action inputs and examples](docs/action.md)
 
-Run `pnpm install --frozen-lockfile`, then `pnpm check` and `pnpm test:package`. Install Bun for the bundler matrix. Install Chromium with `pnpm exec playwright install chromium` for `pnpm test:browser`. Run `go test -race -tags=interop ./...` from the Go module directory with Node and both codecs available.
+With Go installed, run `pnpm install --frozen-lockfile` in the repository root. Use `pnpm fmt` to format JavaScript and TypeScript with Oxfmt and Go with gofmt. Run `pnpm fmt:check` to check formatting without writing files and `pnpm lint` to run Oxlint and `go vet`.
+
+Install Bun for the bundler matrix, then run `pnpm check` and `pnpm test:package`. Install Chromium with `pnpm exec playwright install chromium` for `pnpm test:browser`. Run `go test -race -tags=interop ./...` from the Go module directory with Node and both codecs available.
 
 CI checks two real releases, the packed npm consumer, framework routing, Go interoperability and Chromium negotiation. Publishing is manual. The npm package can be inspected with `pnpm build`. Go module releases use tags such as `packages/go/v0.1.0`, and action consumers may pin a reviewed commit.

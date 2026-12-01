@@ -24,7 +24,10 @@ for (const adapter of [ExpressAdapter, FastifyAdapter]) {
     const options = await setup(t)
     class AppModule {}
     Module({})(AppModule)
-    const app = await NestFactory.create(AppModule, new adapter(), { logger: false, abortOnError: false })
+    const app = await NestFactory.create(AppModule, new adapter(), {
+      logger: false,
+      abortOnError: false,
+    })
     t.after(() => app.close())
     await installNestAssets(app, options)
     await app.listen(0, '127.0.0.1')
@@ -38,7 +41,10 @@ for (const adapter of [ExpressAdapter, FastifyAdapter]) {
 }
 test('Elysia asset route preserves application routes, GET and HEAD', async t => {
   const serve = await elysiaHandler(await setup(t))
-  const app = new Elysia().get('/health', () => 'ok').get('/ui/*', serve).head('/ui/*', serve)
+  const app = new Elysia()
+    .get('/health', () => 'ok')
+    .get('/ui/*', serve)
+    .head('/ui/*', serve)
   const get = (path, method) => app.handle(new Request('http://localhost' + path, { method }))
   const asset = await get('/ui/app-11111111.js')
   assert.equal(await asset.text(), 'console.log(1)')

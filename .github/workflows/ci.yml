@@ -29,14 +29,18 @@ jobs:
           go-version: '1.25.x'
           cache: false
       - run: pnpm install --frozen-lockfile
+      - name: Check formatting
+        if: matrix.node == 24
+        run: pnpm fmt:check
+      - name: Lint JavaScript, TypeScript and Go
+        if: matrix.node == 24
+        run: pnpm lint
       - run: bash action/setup-codecs.sh
       - run: pnpm check
       - run: pnpm test:package
       - name: Verify Go middleware against independently decoded JS output
         working-directory: packages/go
-        run: |
-          go vet ./...
-          go test -race -tags=interop ./...
+        run: go test -race -tags=interop ./...
       - name: Install Chromium
         if: matrix.node == 24
         run: pnpm exec playwright install --with-deps chromium

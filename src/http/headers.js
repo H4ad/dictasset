@@ -1,6 +1,12 @@
 const representationHeaders = [
-  'accept-ranges', 'content-encoding', 'content-length', 'content-range',
-  'etag', 'last-modified', 'use-as-dictionary', 'vary',
+  'accept-ranges',
+  'content-encoding',
+  'content-length',
+  'content-range',
+  'etag',
+  'last-modified',
+  'use-as-dictionary',
+  'vary',
 ]
 
 export function copyHeaders(response, set, remove) {

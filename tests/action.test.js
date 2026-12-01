@@ -20,18 +20,26 @@ async function fixture(t) {
   const out = join(workspace, 'current')
   const scratch = join(workspace, 'temp')
   await Promise.all([bin, old, out, scratch].map(path => mkdir(path)))
-  const bytes = Array.from({length: 300}, (_, i) => createHash('sha256').update(String(i)).digest('hex')).join('\n')
+  const bytes = Array.from({ length: 300 }, (_, i) =>
+    createHash('sha256').update(String(i)).digest('hex'),
+  ).join('\n')
   await writeFile(join(old, 'app-12345678.js'), bytes)
   await writeFile(join(out, 'app-ABCDEFGH.js'), bytes + '!')
   const env = {
     PATH: bin + ':' + process.env.PATH,
     DICTASSET_OUT_DIR: 'current',
-    RUNNER_TEMP: scratch
+    RUNNER_TEMP: scratch,
   }
   return {
-    bin, old, out, scratch, workspace, env,
-    run: overrides => exec(process.execPath, [runner], {cwd: workspace, env: {...env, ...overrides}}),
-    manifest: async () => JSON.parse(await readFile(join(out, 'dictasset.json')))
+    bin,
+    old,
+    out,
+    scratch,
+    workspace,
+    env,
+    run: overrides =>
+      exec(process.execPath, [runner], { cwd: workspace, env: { ...env, ...overrides } }),
+    manifest: async () => JSON.parse(await readFile(join(out, 'dictasset.json'))),
   }
 }
 
@@ -50,7 +58,10 @@ test('release action seeds, upgrades from local history, and safely retries', as
   await f.run(env)
   const second = await f.manifest()
   assert.ok(JSON.parse(await readFile(join(f.workspace, 'report.json'))).variantBytes > 0)
-  assert.deepEqual(second.assets[0].variants.map(v => v.encoding), ['dcb', 'dcz'])
+  assert.deepEqual(
+    second.assets[0].variants.map(v => v.encoding),
+    ['dcb', 'dcz'],
+  )
   await f.run(env)
   assert.deepEqual(await f.manifest(), second)
   assert.deepEqual(await readdir(f.scratch), [])
@@ -62,10 +73,15 @@ test('release action seeds, upgrades from local history, and safely retries', as
 test('release action chooses older stable tags and skips missing images, cleaning every created container', async t => {
   const f = await fixture(t)
   const log = join(f.workspace, 'docker-log')
-  await executable(join(f.bin, 'git'), `#!/bin/sh
+  await executable(
+    join(f.bin, 'git'),
+    `#!/bin/sh
 printf '%s\\n' v1.2.9 v1.1.0 v1.3.0-rc.1 v1.10.0 v9.0.0 v2.0.0 v1.11.0
-`)
-  await executable(join(f.bin, 'docker'), `#!/bin/sh
+`,
+  )
+  await executable(
+    join(f.bin, 'docker'),
+    `#!/bin/sh
 echo "$*" >> "$DOCKER_TEST_LOG"
 case "$1" in
   create)
@@ -83,13 +99,15 @@ case "$1" in
   rm) exit 0 ;;
   *) exit 8 ;;
 esac
-`)
+`,
+  )
   await f.run({
-    DOCKER_TEST_LOG: log, OLD_RELEASE: f.old,
+    DOCKER_TEST_LOG: log,
+    OLD_RELEASE: f.old,
     DICTASSET_PREVIOUS_IMAGES: 'example/ui:copy-failure',
     DICTASSET_IMAGE: 'example/ui',
     DICTASSET_IMAGE_PATH: '/etc/example/web',
-    DICTASSET_RELEASE_TAG: 'v2.0.0-rc.1'
+    DICTASSET_RELEASE_TAG: 'v2.0.0-rc.1',
   })
   assert.equal((await f.manifest()).assets[0].variants.length, 2)
   const calls = await readFile(log, 'utf8')

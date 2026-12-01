@@ -13,24 +13,34 @@ import { chromium } from 'playwright'
 
 const base = '/ui/'
 const assets = 'assets/'
-const fixtureText = Array.from({ length: 512 }, (_, i) => createHash('sha256').update(String(i)).digest('hex')).join('')
+const fixtureText = Array.from({ length: 512 }, (_, i) =>
+  createHash('sha256').update(String(i)).digest('hex'),
+).join('')
 const cacheControl = 'public, max-age=3600, immutable'
 
 async function makeRelease(directory, version, previous, encoding) {
   const source = `globalThis.loaded = ${JSON.stringify({ version, fixtureText })};\n`
-  const filename = assets + 'editor-' + createHash('sha256').update(source).digest('hex').slice(0, 8) + '.js'
+  const filename =
+    assets + 'editor-' + createHash('sha256').update(source).digest('hex').slice(0, 8) + '.js'
   await mkdir(join(directory, assets), { recursive: true })
   await writeFile(join(directory, filename), source)
   await writeFile(join(directory, filename + '.gz'), gzipSync(source))
   await buildDictionaries({ outDir: directory, previous, encodings: [encoding] })
   return {
-    handler: await createNodeHandler({ root: directory, publicBase: base, headers: { 'cache-control': cacheControl } }),
-    filename, hash: ':' + createHash('sha256').update(source).digest('base64') + ':',
+    handler: await createNodeHandler({
+      root: directory,
+      publicBase: base,
+      headers: { 'cache-control': cacheControl },
+    }),
+    filename,
+    hash: ':' + createHash('sha256').update(source).digest('base64') + ':',
   }
 }
 
 async function profile(directory) {
-  return chromium.launchPersistentContext(directory, { executablePath: process.env.CHROMIUM_EXECUTABLE })
+  return chromium.launchPersistentContext(directory, {
+    executablePath: process.env.CHROMIUM_EXECUTABLE,
+  })
 }
 
 async function navigate(context, origin, version) {
@@ -58,7 +68,11 @@ async function waitForDictionary(page, readHash, expectedHash) {
     if (readHash() === expectedHash) return
     await delay(50)
   }
-  assert.equal(readHash(), expectedHash, 'Chromium must advertise the first release as a shared dictionary')
+  assert.equal(
+    readHash(),
+    expectedHash,
+    'Chromium must advertise the first release as a shared dictionary',
+  )
 }
 
 async function verifyUpgrade(directory, encoding) {
@@ -81,11 +95,15 @@ async function verifyUpgrade(directory, encoding) {
       return
     }
     if (req.url === base + active.filename) {
-      res.once('finish', () => transfers.push({
-        path: req.url, hash: req.headers['available-dictionary'],
-        contentEncoding: res.getHeader('content-encoding'), registration: res.getHeader('use-as-dictionary'),
-        length: Number(res.getHeader('content-length')),
-      }))
+      res.once('finish', () =>
+        transfers.push({
+          path: req.url,
+          hash: req.headers['available-dictionary'],
+          contentEncoding: res.getHeader('content-encoding'),
+          registration: res.getHeader('use-as-dictionary'),
+          length: Number(res.getHeader('content-length')),
+        }),
+      )
     }
     void active.handler(req, res)
   })
@@ -96,7 +114,10 @@ async function verifyUpgrade(directory, encoding) {
     const returning = await profile(join(directory, 'returning'))
     try {
       const page = await navigate(returning, origin, 'first')
-      assert.equal(transfers[0].registration, 'match="/ui/assets/editor-*.js", match-dest=("script")')
+      assert.equal(
+        transfers[0].registration,
+        'match="/ui/assets/editor-*.js", match-dest=("script")',
+      )
       await waitForDictionary(page, () => probeHash, first.hash)
       active = second
       await navigate(returning, origin, 'second')
@@ -120,7 +141,9 @@ async function verifyUpgrade(directory, encoding) {
     assert.equal(cold.hash, undefined)
     assert.equal(cold.contentEncoding, 'gzip')
     assert.ok(upgrade.length < cold.length)
-    console.log(`Chromium executed release B using ${encoding} (${upgrade.length} bytes), fresh profile used gzip (${cold.length} bytes)`)
+    console.log(
+      `Chromium executed release B using ${encoding} (${upgrade.length} bytes), fresh profile used gzip (${cold.length} bytes)`,
+    )
   } finally {
     await new Promise(resolve => server.close(resolve))
   }

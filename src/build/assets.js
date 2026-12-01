@@ -8,20 +8,29 @@ const SAFE_PATH = /^[a-zA-Z0-9._~!$&'()+,;=@/-]+$/
 const CODECS = ['dcb', 'dcz']
 
 export function validPath(path) {
-  return typeof path === 'string' && SAFE_PATH.test(path) &&
+  return (
+    typeof path === 'string' &&
+    SAFE_PATH.test(path) &&
     path.split('/').every(segment => segment !== '' && segment !== '.' && segment !== '..')
+  )
 }
 
 export function matches(pattern, path) {
   const [prefix, suffix] = pattern.split('*')
-  return path.length >= prefix.length + suffix.length && path.startsWith(prefix) && path.endsWith(suffix)
+  return (
+    path.length >= prefix.length + suffix.length && path.startsWith(prefix) && path.endsWith(suffix)
+  )
 }
 
 function assertRegistration(registration, path) {
   const { match, destination } = registration ?? {}
-  if (typeof match !== 'string' || match.split('*').length !== 2 ||
-      !validPath(match.replace('*', 'x')) || !matches(match, path) ||
-      !['script', 'style'].includes(destination)) {
+  if (
+    typeof match !== 'string' ||
+    match.split('*').length !== 2 ||
+    !validPath(match.replace('*', 'x')) ||
+    !matches(match, path) ||
+    !['script', 'style'].includes(destination)
+  ) {
     throw new Error('Invalid dictionary registration for path ' + path)
   }
 }
@@ -37,7 +46,7 @@ export function defaultIdentify(path) {
   return {
     family: name + '.' + ext,
     match: name + (vite ? '-*.' : '.*.') + ext,
-    destination: ext === 'css' ? 'style' : 'script'
+    destination: ext === 'css' ? 'style' : 'script',
   }
 }
 
@@ -46,8 +55,9 @@ export async function listFiles(root, directory = '') {
   const result = []
   for (const entry of entries) {
     const path = directory ? directory + '/' + entry.name : entry.name
-    if (entry.name === 'dictasset.json' || entry.name === '.dictasset' || entry.name === '.git') continue
-    if (entry.isDirectory()) result.push(...await listFiles(root, path))
+    if (entry.name === 'dictasset.json' || entry.name === '.dictasset' || entry.name === '.git')
+      continue
+    if (entry.isDirectory()) result.push(...(await listFiles(root, path)))
     else if (entry.isFile()) result.push(path)
   }
   return result.sort()
@@ -122,20 +132,34 @@ export async function readManifest(root) {
 }
 
 function validateManifest(manifest) {
-  if (manifest?.version !== 1 || !Array.isArray(manifest.assets)) throw new Error('Invalid dictasset manifest')
+  if (manifest?.version !== 1 || !Array.isArray(manifest.assets))
+    throw new Error('Invalid dictasset manifest')
   const paths = new Set()
   for (const asset of manifest.assets) {
-    if (!validPath(asset?.path) || paths.has(asset.path) || typeof asset.sha256 !== 'string' || !SHA256.test(asset.sha256) ||
-        typeof asset.family !== 'string' || !asset.family.length || !Array.isArray(asset.variants)) {
+    if (
+      !validPath(asset?.path) ||
+      paths.has(asset.path) ||
+      typeof asset.sha256 !== 'string' ||
+      !SHA256.test(asset.sha256) ||
+      typeof asset.family !== 'string' ||
+      !asset.family.length ||
+      !Array.isArray(asset.variants)
+    ) {
       throw new Error('Invalid asset path, family, SHA-256, or variants')
     }
     paths.add(asset.path)
     if (asset.registration !== undefined) assertRegistration(asset.registration, asset.path)
     const keys = new Set()
     for (const v of asset.variants) {
-      if (!CODECS.includes(v?.encoding) || typeof v.dictionary !== 'string' || !SHA256.test(v.dictionary) ||
-          v.path !== asset.path + '.' + v.dictionary + '.' + v.encoding ||
-          !Number.isSafeInteger(v.size) || v.size <= 0 || keys.has(v.path)) {
+      if (
+        !CODECS.includes(v?.encoding) ||
+        typeof v.dictionary !== 'string' ||
+        !SHA256.test(v.dictionary) ||
+        v.path !== asset.path + '.' + v.dictionary + '.' + v.encoding ||
+        !Number.isSafeInteger(v.size) ||
+        v.size <= 0 ||
+        keys.has(v.path)
+      ) {
         throw new Error('Invalid variant for ' + asset.path)
       }
       keys.add(v.path)
@@ -146,7 +170,8 @@ function validateManifest(manifest) {
 export async function readSeeds(root, identify, minSize) {
   const files = await listFiles(root)
   const manifest = await readManifest(root)
-  if (manifest === null) return (await inventory(root, files, identify, minSize)).filter(a => a.registration)
+  if (manifest === null)
+    return (await inventory(root, files, identify, minSize)).filter(a => a.registration)
   const eligible = manifest.assets.filter(a => a.registration)
   const regular = new Set(files)
   for (const asset of eligible) {
@@ -154,7 +179,7 @@ export async function readSeeds(root, identify, minSize) {
     if (!uniqueMatch(files, asset.registration.match)) {
       throw new Error('Ambiguous historical registration for ' + asset.path)
     }
-    if (asset.sha256 !== await digest(join(root, asset.path))) {
+    if (asset.sha256 !== (await digest(join(root, asset.path)))) {
       throw new Error('Historical dictionary SHA-256 differs for ' + asset.path)
     }
   }

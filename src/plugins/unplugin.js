@@ -54,7 +54,10 @@ export default createUnplugin((options = {}) => {
         ctx.onEnd(async result => {
           if (result.errors.length || config.platform === 'node') return
           if (config.write === false) throw new Error('dictasset needs esbuild write: true')
-          await build(config.outdir ?? (config.outfile && dirname(config.outfile)), config.absWorkingDir)
+          await build(
+            config.outdir ?? (config.outfile && dirname(config.outfile)),
+            config.absWorkingDir,
+          )
         })
       },
     },

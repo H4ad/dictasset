@@ -11,7 +11,11 @@ export async function fastifyPlugin(instance, options) {
     const response = await resolve(request.raw, headers)
     if (!response) return payload
     if (payload instanceof Readable) payload.destroy()
-    copyHeaders(response, (key, value) => reply.header(key, value), key => reply.removeHeader(key))
+    copyHeaders(
+      response,
+      (key, value) => reply.header(key, value),
+      key => reply.removeHeader(key),
+    )
     reply.code(response.status)
     return response.body ? Readable.fromWeb(response.body) : null
   })

@@ -9,6 +9,10 @@ export async function koaMiddleware(options) {
     if (!response) return next()
     ctx.body = response.body ? Readable.fromWeb(response.body) : null
     ctx.status = response.status
-    copyHeaders(response, (key, value) => ctx.set(key, value), key => ctx.remove(key))
+    copyHeaders(
+      response,
+      (key, value) => ctx.set(key, value),
+      key => ctx.remove(key),
+    )
   }
 }

@@ -15,8 +15,13 @@ export function farmResources(options) {
           for (const resource of Object.values(resourcesMap)) {
             if (resource.emitted) continue
             const name = resource.name
-            if (posix.normalize(name) !== name || name.startsWith('/') ||
-                name.startsWith('../') || name === '..' || name.includes('\\')) {
+            if (
+              posix.normalize(name) !== name ||
+              name.startsWith('/') ||
+              name.startsWith('../') ||
+              name === '..' ||
+              name.includes('\\')
+            ) {
               throw new Error('Invalid Farm output filename')
             }
             const file = join(stage, name)
@@ -24,12 +29,20 @@ export function farmResources(options) {
             await writeFile(file, Uint8Array.from(resource.bytes))
           }
           const manifest = await buildDictionaries({ ...options, outDir: stage })
-          const names = ['dictasset.json', ...manifest.assets.flatMap(asset => asset.variants.map(v => v.path))]
+          const names = [
+            'dictasset.json',
+            ...manifest.assets.flatMap(asset => asset.variants.map(v => v.path)),
+          ]
           for (const name of names) {
             resourcesMap[name] = {
-              name, nameHash: '', shouldTransformOutputFilename: false, specialPlaceholders: {},
-              bytes: [...await readFile(join(stage, name))], emitted: false,
-              resourceType: 'asset', origin: { type: 'Module', value: 'dictasset' },
+              name,
+              nameHash: '',
+              shouldTransformOutputFilename: false,
+              specialPlaceholders: {},
+              bytes: [...(await readFile(join(stage, name)))],
+              emitted: false,
+              resourceType: 'asset',
+              origin: { type: 'Module', value: 'dictasset' },
             }
           }
           return resourcesMap

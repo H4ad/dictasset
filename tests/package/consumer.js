@@ -12,8 +12,18 @@ try {
   execFileSync('pnpm', ['pack', '--pack-destination', pack], { cwd: root, stdio: 'inherit' })
   const [name] = await readdir(pack)
   const tarball = join(pack, name)
-  await writeFile(join(dir, 'package.json'), JSON.stringify({ private: true, type: 'module', dependencies: { dictasset: 'file:' + tarball } }))
-  execFileSync('pnpm', ['install', '--prefer-offline', '--ignore-scripts'], { cwd: dir, stdio: 'inherit' })
+  await writeFile(
+    join(dir, 'package.json'),
+    JSON.stringify({
+      private: true,
+      type: 'module',
+      dependencies: { dictasset: 'file:' + tarball },
+    }),
+  )
+  execFileSync('pnpm', ['install', '--prefer-offline', '--ignore-scripts'], {
+    cwd: dir,
+    stdio: 'inherit',
+  })
   const pkg = JSON.parse(await readFile(join(dir, 'node_modules/dictasset/package.json'), 'utf8'))
   for (const target of Object.values(pkg.exports)) {
     await readFile(join(dir, 'node_modules/dictasset', target.types))
@@ -21,8 +31,13 @@ try {
   }
   await mkdir(join(dir, 'dist'))
   await writeFile(join(dir, 'dist/app-12345678.js'), 'console.log(42)')
-  execFileSync('pnpm', ['exec', 'dictasset', 'build', '--out', 'dist', '--min-size', '1'], { cwd: dir, stdio: 'inherit' })
-  await writeFile(join(dir, 'consumer.mjs'), `
+  execFileSync('pnpm', ['exec', 'dictasset', 'build', '--out', 'dist', '--min-size', '1'], {
+    cwd: dir,
+    stdio: 'inherit',
+  })
+  await writeFile(
+    join(dir, 'consumer.mjs'),
+    `
     import assert from 'node:assert/strict'
     import { createFetchHandler } from 'dictasset/fetch'
     import vite from 'dictasset/vite'
@@ -30,7 +45,8 @@ try {
     const asset = await (await createFetchHandler({root: 'dist'}))(new Request('https://example.com/app-12345678.js'))
     assert.equal(await asset.text(), 'console.log(42)')
     assert.match(asset.headers.get('use-as-dictionary'), /app-/)
-  `)
+  `,
+  )
   execFileSync(process.execPath, ['consumer.mjs'], { cwd: dir, stdio: 'inherit' })
   const manifest = JSON.parse(await readFile(join(dir, 'dist/dictasset.json'), 'utf8'))
   assert.equal(manifest.assets.length, 1)

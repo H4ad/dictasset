@@ -8,7 +8,8 @@ export async function reportWriter(file, releases) {
   const output = join(directory, basename(file))
   for (const release of releases) {
     const name = relative(await realpath(release), output)
-    if (name !== '..' && !name.startsWith('..' + sep)) throw new Error('Place the report outside the release directories')
+    if (name !== '..' && !name.startsWith('..' + sep))
+      throw new Error('Place the report outside the release directories')
   }
   return async report => {
     const stage = await mkdtemp(join(directory, '.dictasset-report-'))

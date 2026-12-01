@@ -64,6 +64,9 @@ declare const app: INestApplication
 await installNestAssets(app, assets)
 const handle = await createFetchHandler(assets)
 await handle(new Request('https://example.com/ui/app.js'))
-const manifest = await buildDictionaries({ outDir: 'out', identify: path =>
-  path.endsWith('.css') ? { family: 'styles', match: '*.css', destination: 'style' } : null })
+const manifest = await buildDictionaries({
+  outDir: 'out',
+  identify: path =>
+    path.endsWith('.css') ? { family: 'styles', match: '*.css', destination: 'style' } : null,
+})
 manifest.assets[0]?.variants.map(v => v.dictionary)

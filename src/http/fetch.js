@@ -5,10 +5,16 @@ import { isInternal, loadCatalog } from './catalog.js'
 import { allowsDictionary, mergeVary, representations } from './negotiation.js'
 
 const types = {
-  '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8',
-  '.css': 'text/css; charset=utf-8', '.html': 'text/html; charset=utf-8', '.json': 'application/json',
-  '.svg': 'image/svg+xml', '.wasm': 'application/wasm', '.txt': 'text/plain; charset=utf-8',
-  '.xml': 'application/xml', '.map': 'application/json',
+  '.js': 'text/javascript; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.html': 'text/html; charset=utf-8',
+  '.json': 'application/json',
+  '.svg': 'image/svg+xml',
+  '.wasm': 'application/wasm',
+  '.txt': 'text/plain; charset=utf-8',
+  '.xml': 'application/xml',
+  '.map': 'application/json',
 }
 
 function matches(header, etag, weak) {
@@ -44,18 +50,33 @@ function byteRange(headers, size, etag, modified) {
 function requestPath(input, base) {
   const pathname = new URL(input).pathname
   if (!pathname.startsWith(base)) return
-  const parts = pathname.slice(base.length).split('/').map(part => decodeURIComponent(part))
-  if (parts.some(part => part === '..' || part === '.' || /[\/\\\0]/.test(part))) throw new Error('Invalid path')
+  const parts = pathname
+    .slice(base.length)
+    .split('/')
+    .map(part => decodeURIComponent(part))
+  if (parts.some(part => part === '..' || part === '.' || /[/\\\0]/.test(part)))
+    throw new Error('Invalid path')
   return parts.filter(Boolean).join('/')
 }
 
 async function serve(asset, file, handle, method, request, headers) {
   const identity = file.encoding === 'identity'
-  const etag = identity ? '"' + asset.sha256 + '"' : 'W/"' + asset.sha256 + '-' + file.encoding + (file.dictionary ? '-' + file.dictionary : '') + '"'
+  const etag = identity
+    ? '"' + asset.sha256 + '"'
+    : 'W/"' +
+      asset.sha256 +
+      '-' +
+      file.encoding +
+      (file.dictionary ? '-' + file.dictionary : '') +
+      '"'
   const modified = Math.floor(file.modified.getTime() / 1000) * 1000
   headers.set('etag', etag)
   headers.set('last-modified', new Date(modified).toUTCString())
-  if (!headers.has('content-type')) headers.set('content-type', types[extname(asset.path).toLowerCase()] || 'application/octet-stream')
+  if (!headers.has('content-type'))
+    headers.set(
+      'content-type',
+      types[extname(asset.path).toLowerCase()] || 'application/octet-stream',
+    )
   headers.delete('content-range')
   headers.delete('content-encoding')
   headers.delete('content-length')
@@ -64,7 +85,8 @@ async function serve(asset, file, handle, method, request, headers) {
   const conditional = conditionalStatus(request, etag, modified)
   if (conditional) {
     await handle.close()
-    if (conditional === 304 && asset.registration && allowsDictionary(request, headers)) headers.set('use-as-dictionary', asset.registration)
+    if (conditional === 304 && asset.registration && allowsDictionary(request, headers))
+      headers.set('use-as-dictionary', asset.registration)
     if (conditional === 412) headers.delete('content-encoding')
     return new Response(null, { status: conditional, headers })
   }
@@ -74,8 +96,10 @@ async function serve(asset, file, handle, method, request, headers) {
     headers.set('content-range', 'bytes */' + file.size)
     return new Response(null, { status: 416, headers })
   }
-  if (range) headers.set('content-range', 'bytes ' + range.start + '-' + range.end + '/' + file.size)
-  else if (asset.registration && allowsDictionary(request, headers)) headers.set('use-as-dictionary', asset.registration)
+  if (range)
+    headers.set('content-range', 'bytes ' + range.start + '-' + range.end + '/' + file.size)
+  else if (asset.registration && allowsDictionary(request, headers))
+    headers.set('use-as-dictionary', asset.registration)
   if (identity) headers.set('accept-ranges', 'bytes')
   headers.set('content-length', String(range ? range.end - range.start + 1 : file.size))
   let body = null
@@ -88,7 +112,11 @@ export async function createResolver(options) {
   const { assets, internal, base } = await loadCatalog(options)
   return async (url, method, request, existingHeaders) => {
     let name
-    try { name = requestPath(url, base) } catch { return new Response(null, { status: 400 }) }
+    try {
+      name = requestPath(url, base)
+    } catch {
+      return new Response(null, { status: 400 })
+    }
     if (name === undefined) return
     if (internal.has(name) || isInternal(name)) return new Response(null, { status: 404 })
     if (method !== 'GET' && method !== 'HEAD') return
@@ -101,11 +129,19 @@ export async function createResolver(options) {
       for (const [key, value] of existingHeaders) previous.append(key, value)
     } else {
       for (const [key, value] of Object.entries(existingHeaders || {})) {
-        for (const item of Array.isArray(value) ? value : [value]) previous.append(key, String(item))
+        for (const item of Array.isArray(value) ? value : [value])
+          previous.append(key, String(item))
       }
     }
     for (const [key, value] of previous) {
-      if (key === 'vary') mergeVary(headers, value.toLowerCase().split(',').map(part => part.trim()))
+      if (key === 'vary')
+        mergeVary(
+          headers,
+          value
+            .toLowerCase()
+            .split(',')
+            .map(part => part.trim()),
+        )
       else if (key !== 'set-cookie') headers.set(key, value)
     }
     if (previous.has('set-cookie')) {
@@ -113,20 +149,28 @@ export async function createResolver(options) {
       for (const cookie of previous.getSetCookie()) headers.append('set-cookie', cookie)
     }
     mergeVary(headers, ['accept-encoding'])
-    if (asset.deltas.length || asset.registration) mergeVary(headers, ['sec-fetch-site', 'sec-fetch-mode', 'origin'])
+    if (asset.deltas.length || asset.registration)
+      mergeVary(headers, ['sec-fetch-site', 'sec-fetch-mode', 'origin'])
     if (asset.deltas.length) mergeVary(headers, ['available-dictionary'])
     const candidates = representations(asset, request, headers)
     if (!candidates.length) return new Response(null, { status: 406, headers })
     for (const candidate of candidates) {
       let handle
-      try { handle = await open(candidate.file, 'r') } catch (error) {
+      try {
+        handle = await open(candidate.file, 'r')
+      } catch (error) {
         if (error.code === 'ENOENT' || error.code === 'ENOTDIR') continue
         throw error
       }
       try {
         // A deploy may remove or replace a file after startup. Only stream the indexed file.
         const info = await handle.stat()
-        if (info.ino !== candidate.ino || info.dev !== candidate.dev || info.size !== candidate.size || info.mtimeMs !== candidate.mtimeMs) {
+        if (
+          info.ino !== candidate.ino ||
+          info.dev !== candidate.dev ||
+          info.size !== candidate.size ||
+          info.mtimeMs !== candidate.mtimeMs
+        ) {
           await handle.close()
           continue
         }

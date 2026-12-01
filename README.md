@@ -2,25 +2,11 @@
 
 dictasset implements Compression Dictionary Transport for versioned JavaScript and CSS. It uses assets from your last deployment as compression dictionaries for the next release, so returning browsers can download smaller updates. [RFC 9842](https://www.rfc-editor.org/rfc/rfc9842.html)
 
-## Build and serve
+[Build](#build) with the CLI or a bundler plugin, then [serve](#serve) the release with a JavaScript adapter or Go middleware.
 
-**Build.** Run the CLI after your frontend build, or use an integration for Vite, Rollup, Rolldown, webpack, Rspack, Rsbuild, esbuild, Bun, Farm, or Parcel. The first build writes a manifest. On the next release, point dictasset at a saved copy of the previous deployment. It keeps the new JS and CSS files and writes compressed variants alongside them when they meet the savings threshold. [CLI guide](docs/building.md) · [Bundler integrations](docs/bundlers.md)
+## Build
 
-**Serve.** Deploy the whole build directory. On a first visit, the adapter serves the ordinary asset and advertises it as a dictionary. When a returning browser offers that dictionary, the adapter can send a smaller variant at the new asset’s URL. Adapters are available for Node HTTP, Fetch, Express, Connect, Fastify, Koa, Hono, H3 (v1 and v2), Hapi, NestJS, Elysia, and Go’s `net/http`. [JavaScript adapters](docs/serving.md) · [Go middleware](packages/go/README.md)
-
-For example, this Node server serves the versioned assets listed in the manifest. Route asset requests to it through your HTTPS frontend.
-
-```js
-import { createServer } from 'node:http'
-import { createNodeHandler } from 'dictasset/node'
-
-const assets = await createNodeHandler({
-  root: 'dist',
-  headers: { 'cache-control': 'public, max-age=31536000, immutable' },
-})
-
-createServer(assets).listen(3000)
-```
+Run the CLI after your frontend build, or use an integration for Vite, Rollup, Rolldown, webpack, Rspack, Rsbuild, esbuild, Bun, Farm, or Parcel. The first build writes a manifest. On the next release, point dictasset at a saved copy of the previous deployment. It keeps the new JS and CSS files and writes compressed variants alongside them when they meet the savings threshold. [CLI guide](docs/building.md) · [Bundler integrations](docs/bundlers.md)
 
 ### Build with the CLI
 
@@ -71,7 +57,7 @@ PREVIOUS_BUILD=./releases/v1 pnpm exec vite build
 
 The plugin writes the same manifest and variant files shown below. [Bundler guide](docs/bundlers.md#vite)
 
-## Read the result
+### Build output and savings
 
 In this example, a catalog script contains 2,048 item labels. The second release changes one string from “Search” to “Search catalog”. The frontend build emits the script and its gzip copy. dictasset adds the manifest and two variants. Here `<v1-sha256>` stands for the digest of the original v1 script.
 
@@ -100,7 +86,56 @@ jq -r '.variants[] | select(.status == "written") |
   [.encoding, .baselineBytes, .wireBytes, .savingsBytes] | @tsv' reports/upgrade.json
 ```
 
-Deploy the updated directory and open it with the JavaScript adapter or Go middleware for your server. Both visitors request the same v2 script URL over HTTPS. A browser that offers the matching v1 dictionary can receive one of the smaller bodies. A fresh browser that accepts gzip can receive the gzip copy. [JavaScript adapters and CDN setup](docs/serving.md) · [Go middleware](packages/go/README.md)
+## Serve
+
+Deploy the entire build directory behind HTTPS. On the first visit the adapter serves the ordinary asset and advertises it as a dictionary. When a browser returns with that dictionary, it can receive a smaller response at the new asset’s URL.
+
+Use Node HTTP, Fetch, Express, Connect, Fastify, Koa, Hono, H3 (v1 and v2), Hapi, NestJS, Elysia, or Go’s `net/http`. Both examples below serve versioned assets at the site root. Your application can handle HTML and other routes separately. [JavaScript adapters](docs/serving.md) · [Go middleware](packages/go/README.md)
+
+### Serve with Express
+
+Register the middleware before your application routes. It reads the manifest at startup and passes requests for unlisted URLs to the next handler.
+
+```js
+import express from 'express'
+import { expressMiddleware } from 'dictasset/express'
+
+const app = express()
+const assets = await expressMiddleware({
+  root: 'dist',
+  headers: { 'cache-control': 'public, max-age=31536000, immutable' },
+})
+
+app.use(assets)
+app.listen(3000)
+```
+
+### Serve with Go
+
+Open the same build with Go 1.22 or later. Pass your existing HTTP handler to `assets.Handler` to handle other routes, or use `nil` for a standalone asset server that returns 404 on a miss.
+
+```go
+package main
+
+import (
+	"log"
+	"net/http"
+	"os"
+
+	"github.com/H4ad/dictasset/packages/go"
+)
+
+func main() {
+	assets, err := dictasset.Open(os.DirFS("dist"), dictasset.Options{})
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	log.Fatal(http.ListenAndServe(":8080", assets.Handler(nil)))
+}
+```
+
+Set the cache lifetime for versioned assets in your Go middleware or CDN so browsers can reuse them across deployments. [Caching and negotiation](docs/serving.md#negotiation-and-caching)
 
 ## Guides
 
